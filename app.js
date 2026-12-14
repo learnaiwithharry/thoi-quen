@@ -1,0 +1,1079 @@
+/* Thói quen & Ghi chép — toàn bộ logic app (không cần máy chủ, dữ liệu nằm trên máy) */
+'use strict';
+(function () {
+  const KEY = 'thoiquen.v1';
+  const APP_VERSION = '1.0.0';
+  const LONG_PRESS_MS = 320;
+  const CHALLENGE_LEN = 100;
+  const MILESTONES = [3, 7, 14, 21, 30, 50, 66, 100, 150, 200, 365, 500, 1000];
+
+  const CATS = [
+    { id: 'tasks', name: 'Công việc', en: 'Tasks', icon: 'cTasks' },
+    { id: 'choices', name: 'Lựa chọn', en: 'Choices', icon: 'cChoices' },
+    { id: 'ideas', name: 'Ý tưởng', en: 'Ideas', icon: 'cIdeas' },
+    { id: 'release', name: 'Gạt bỏ', en: 'Release', icon: 'cRelease' },
+  ];
+  const CAT_IDS = CATS.map(c => c.id);
+  const EMOJIS = ['✅', '💧', '📖', '🏃', '🧘', '💪', '🥗', '😴', '✍️', '🎯', '🌱', '🙏', '🧹', '💰', '🎸', '🗣️',
+    '🚭', '🍬', '📱', '🍺', '☕', '🍟', '🎮', '🛒'];
+  const SUGGEST = [
+    { name: 'Uống đủ 2 lít nước', emoji: '💧', type: 'build' },
+    { name: 'Đọc sách 20 phút', emoji: '📖', type: 'build' },
+    { name: 'Vận động 30 phút', emoji: '🏃', type: 'build' },
+    { name: 'Ngủ trước 23h', emoji: '😴', type: 'build' },
+    { name: 'Không lướt điện thoại trước khi ngủ', emoji: '📱', type: 'quit' },
+    { name: 'Bỏ đồ ngọt', emoji: '🍬', type: 'quit' },
+  ];
+  const WD_SHORT = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN']; // bắt đầu từ thứ Hai
+  const WD_LONG = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy']; // theo getDay()
+
+  const ICONS = {
+    tick: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+    plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+    chevL: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
+    chevR: '<svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>',
+    flame: '<svg viewBox="0 0 24 24"><path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.2 1.2-3.6 2.4-4.6.2 1.4.9 2.4 1.9 2.8C11 9 11 6 12 3z"/></svg>',
+    grid: '<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>',
+    moon: '<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>',
+    gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>',
+    cTasks: '<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M8 12.5l3 3 5-6"/></svg>',
+    cChoices: '<svg viewBox="0 0 24 24"><path d="M12 21v-8M12 13L6.5 6.5M12 13l5.5-6.5M6 6v4.5M6 6h4.5M18 6v4.5M18 6h-4.5"/></svg>',
+    cIdeas: '<svg viewBox="0 0 24 24"><path d="M9.5 18h5M10.5 21h3M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.1V16h5v-.1c0-.8.4-1.5 1.1-2.1A6 6 0 0 0 12 3z"/></svg>',
+    cRelease: '<svg viewBox="0 0 24 24"><path d="M3.5 19h17M5.5 19a6.5 6.5 0 0 1 13 0M12 12.5V5M9.5 7.5L12 5l2.5 2.5"/></svg>',
+  };
+
+  /* ================= Ngày tháng ================= */
+  const pad = n => String(n).padStart(2, '0');
+  const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const isYmd = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+  function parseYmd(s) { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); }
+  function addDays(s, n) { const d = parseYmd(s); d.setDate(d.getDate() + n); return ymd(d); }
+  function today() { return ymd(new Date()); }
+  function diffDays(a, b) { return Math.round((parseYmd(b) - parseYmd(a)) / 86400000); } // b - a
+  function weekStart(s) { const d = parseYmd(s); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return ymd(d); }
+  function dm(s) { const d = parseYmd(s); return pad(d.getDate()) + '/' + pad(d.getMonth() + 1); }
+  function weekdayLong(s) { return WD_LONG[parseYmd(s).getDay()]; }
+  function dateLabel(s) {
+    const t = today();
+    if (s === t) return 'Hôm nay';
+    if (s === addDays(t, 1)) return 'Ngày mai';
+    if (s === addDays(t, -1)) return 'Hôm qua';
+    return dm(s);
+  }
+
+  /* ================= Tính chuỗi ngày ================= */
+  // Chuỗi hiện tại: số ngày liên tiếp đã đánh dấu tính tới hôm nay.
+  // Nếu hôm nay chưa đánh dấu thì chuỗi vẫn còn (tính tới hôm qua) cho tới hết ngày.
+  function currentStreak(log, t) {
+    t = t || today();
+    let d = log[t] ? t : addDays(t, -1);
+    let n = 0;
+    while (log[d]) { n++; d = addDays(d, -1); }
+    return n;
+  }
+  function longestStreak(log, t) {
+    t = t || today();
+    const days = Object.keys(log).filter(k => log[k] && k <= t).sort();
+    let best = 0, run = 0, prev = null;
+    for (const d of days) {
+      run = prev && diffDays(prev, d) === 1 ? run + 1 : 1;
+      if (run > best) best = run;
+      prev = d;
+    }
+    return best;
+  }
+  function countIn(log, from, to) { // đếm ngày đã đánh dấu trong [from, to]
+    let n = 0;
+    for (const k in log) if (log[k] && k >= from && k <= to) n++;
+    return n;
+  }
+  function habitStart(h) {
+    const logged = Object.keys(h.log).filter(k => h.log[k]).sort()[0];
+    return logged && logged < h.createdAt ? logged : h.createdAt;
+  }
+  function allTimeStats(h, t) {
+    t = t || today();
+    const start = habitStart(h);
+    const span = Math.max(1, diffDays(start, t) + 1);
+    const total = countIn(h.log, start, t);
+    return { current: currentStreak(h.log, t), longest: longestStreak(h.log, t), total, span, rate: Math.round((total / span) * 100), start };
+  }
+  // Thử thách 100 ngày: ngày thứ mấy, đã làm, đã lỡ (không tính hôm nay vì hôm nay chưa hết)
+  function challengeInfo(h, t) {
+    t = t || today();
+    const c = h.challenge;
+    if (!c) return null;
+    const len = c.length || CHALLENGE_LEN;
+    const dayNum = diffDays(c.start, t) + 1;
+    let done = 0, missed = 0;
+    for (let i = 0; i < len; i++) {
+      const d = addDays(c.start, i);
+      if (d > t) break;
+      if (h.log[d]) done++;
+      else if (d < t) missed++;
+    }
+    const finished = dayNum > len;
+    return { len, dayNum: Math.min(Math.max(dayNum, 0), len), rawDay: dayNum, done, missed, finished, pct: Math.round((done / len) * 100), start: c.start };
+  }
+
+  /* ================= Dữ liệu ================= */
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+  function blank() {
+    return {
+      version: 1, habits: [], notes: [], journal: {}, evening: {},
+      settings: { remindHour: 21, hideDone: false, lastBackup: null, lastAuto: null },
+    };
+  }
+  function cleanLog(log) {
+    const out = {};
+    if (log && typeof log === 'object') for (const k in log) if (isYmd(k) && log[k]) out[k] = true;
+    return out;
+  }
+  function normalize(d) {
+    if (!d || typeof d !== 'object' || !Array.isArray(d.habits) || !Array.isArray(d.notes)) {
+      throw new Error('File không đúng định dạng sao lưu của app.');
+    }
+    const t = today();
+    const out = blank();
+    out.habits = d.habits.filter(h => h && typeof h.name === 'string').map((h, i) => ({
+      id: String(h.id || uid()),
+      name: h.name.slice(0, 80),
+      emoji: String(h.emoji || '✅').slice(0, 8),
+      type: h.type === 'quit' ? 'quit' : 'build',
+      createdAt: isYmd(h.createdAt) ? h.createdAt : t,
+      log: cleanLog(h.log),
+      challenge: h.challenge && isYmd(h.challenge.start) ? { start: h.challenge.start, length: Number(h.challenge.length) || CHALLENGE_LEN } : null,
+      order: Number.isFinite(h.order) ? h.order : i,
+    }));
+    out.notes = d.notes.filter(n => n && typeof n.text === 'string').map((n, i) => ({
+      id: String(n.id || uid()),
+      text: n.text.slice(0, 4000),
+      cat: CAT_IDS.includes(n.cat) ? n.cat : 'tasks',
+      done: !!n.done,
+      createdAt: isYmd(n.createdAt) ? n.createdAt : t,
+      forDate: isYmd(n.forDate) ? n.forDate : null,
+      order: Number.isFinite(n.order) ? n.order : i,
+    }));
+    if (d.journal && typeof d.journal === 'object') for (const k in d.journal) if (isYmd(k) && typeof d.journal[k] === 'string') out.journal[k] = d.journal[k].slice(0, 10000);
+    if (d.evening && typeof d.evening === 'object') for (const k in d.evening) if (isYmd(k) && d.evening[k]) out.evening[k] = true;
+    const s = d.settings || {};
+    const h = Number(s.remindHour);
+    out.settings.remindHour = Number.isInteger(h) && h >= 0 && h <= 23 ? h : 21;
+    out.settings.hideDone = !!s.hideDone;
+    out.settings.lastBackup = typeof s.lastBackup === 'string' ? s.lastBackup : null;
+    out.settings.lastAuto = isYmd(s.lastAuto) ? s.lastAuto : null;
+    return out;
+  }
+  function load() {
+    try {
+      const raw = localStorage.getItem(KEY);
+      return raw ? normalize(JSON.parse(raw)) : blank();
+    } catch (e) {
+      console.warn('Không đọc được dữ liệu, bắt đầu mới', e);
+      return blank();
+    }
+  }
+  let data = load();
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(data)); }
+    catch (e) { toast('Không lưu được dữ liệu. Bộ nhớ có thể đã đầy.'); }
+  }
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+
+  /* ================= Trạng thái giao diện ================= */
+  const ui = { tab: 'habits', hview: 'week', weekOffset: 0, monthOffset: 0, expanded: null, renderedDay: today() };
+  let sheetCtx = null;
+
+  const $ = s => document.querySelector(s);
+  const view = $('#view');
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  /* ================= Thông báo nhỏ ================= */
+  let toastTimer = null;
+  function toast(msg, actionLabel, actionFn, ms) {
+    const el = $('#toast');
+    el.innerHTML = '<span>' + esc(msg) + '</span>' + (actionLabel ? '<button type="button">' + esc(actionLabel) + '</button>' : '');
+    if (actionLabel) el.querySelector('button').onclick = () => { el.classList.remove('show'); actionFn(); };
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), ms || (actionLabel ? 5000 : 2600));
+  }
+
+  /* ================= Khung chung ================= */
+  function setHeader(title, subtitle, actionsHtml) {
+    $('#title').textContent = title;
+    $('#subtitle').textContent = subtitle || '';
+    $('#top-actions').innerHTML = actionsHtml || '';
+  }
+  function eveningDue() {
+    return new Date().getHours() >= data.settings.remindHour && !data.evening[today()];
+  }
+  function renderTabs() {
+    const tabs = [
+      ['habits', 'flame', 'Thói quen'],
+      ['notes', 'grid', 'Ghi chép'],
+      ['evening', 'moon', 'Cuối ngày'],
+      ['settings', 'gear', 'Cài đặt'],
+    ];
+    $('#tabs').innerHTML = tabs.map(([id, ic, label]) =>
+      `<button type="button" data-act="tab" data-tab="${id}" class="${ui.tab === id ? 'on' : ''} ${id === 'evening' && eveningDue() ? 'dot' : ''}">${ICONS[ic]}<span>${label}</span></button>`
+    ).join('');
+  }
+  function render() {
+    ui.renderedDay = today();
+    view.classList.toggle('fixed', ui.tab === 'notes');
+    if (ui.tab === 'habits') renderHabits();
+    else if (ui.tab === 'notes') renderNotes();
+    else if (ui.tab === 'evening') renderEvening();
+    else renderSettings();
+    renderTabs();
+  }
+
+  /* ================= Màn hình Thói quen ================= */
+  function sortedHabits() { return data.habits.slice().sort((a, b) => a.order - b.order); }
+  function backupDue() {
+    const hasData = data.habits.length || data.notes.length;
+    if (!hasData) return false;
+    const last = data.settings.lastBackup;
+    if (!last) {
+      const first = data.habits.map(h => h.createdAt).concat(data.notes.map(n => n.createdAt)).sort()[0];
+      return first && diffDays(first, today()) >= 7;
+    }
+    return diffDays(last.slice(0, 10), today()) >= 30;
+  }
+
+  function renderHabits() {
+    const t = today();
+    const hs = sortedHabits();
+    const doneToday = hs.filter(h => h.log[t]).length;
+    setHeader('Thói quen',
+      `${weekdayLong(t)}, ${dm(t)}` + (hs.length ? ` · ${doneToday}/${hs.length} xong hôm nay` : ''),
+      `<button class="icon-btn" type="button" data-act="add-habit" aria-label="Thêm thói quen">${ICONS.plus}</button>`);
+
+    let html = '';
+    const planned = data.notes.filter(n => !n.done && n.forDate && n.forDate <= t).length;
+    if (planned) html += `<button class="banner" type="button" data-act="goto-notes">📋 Có ${planned} việc đã lên kế hoạch cho hôm nay</button>`;
+    if (eveningDue()) html += `<button class="banner" type="button" data-act="tab" data-tab="evening">🌙 Đã ${data.settings.remindHour}:00. Ghi lại hôm nay và lên kế hoạch ngày mai</button>`;
+    if (backupDue()) html += `<button class="banner soft" type="button" data-act="tab" data-tab="settings">💾 Đã lâu chưa sao lưu. Chạm để lưu một file dự phòng.</button>`;
+
+    if (!hs.length) {
+      html += `<div class="empty"><div class="big">🌱</div><h2>Chưa có thói quen nào</h2>
+        <p class="muted">Thêm một thói quen muốn xây, hoặc một thói quen muốn bỏ. Mỗi ngày chạm vào nút tròn để đánh dấu.</p>
+        <div class="chips">${SUGGEST.map((s, i) => `<button class="chip" type="button" data-act="suggest" data-i="${i}">${s.emoji} ${esc(s.name)}</button>`).join('')}</div>
+        <button class="btn primary" type="button" data-act="add-habit">${ICONS.plus} Thêm thói quen</button></div>`;
+      view.innerHTML = html;
+      return;
+    }
+
+    html += `<div class="seg hview">${[['week', 'Tuần'], ['month', 'Tháng'], ['all', 'Tổng'], ['c100', '100 ngày']].map(([v, l]) =>
+      `<button type="button" data-act="hview" data-v="${v}" class="${ui.hview === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+
+    if (ui.hview === 'week') {
+      const ws = addDays(weekStart(t), ui.weekOffset * 7);
+      const label = ui.weekOffset === 0 ? 'Tuần này' : ui.weekOffset === -1 ? 'Tuần trước' : `${dm(ws)} – ${dm(addDays(ws, 6))}`;
+      html += navRow(label, 'week', ui.weekOffset);
+    } else if (ui.hview === 'month') {
+      const m = monthOf(ui.monthOffset);
+      html += navRow(`Tháng ${m.month + 1}/${m.year}`, 'month', ui.monthOffset);
+    }
+
+    const build = hs.filter(h => h.type === 'build');
+    const quit = hs.filter(h => h.type === 'quit');
+    if (build.length) html += `<div class="section-title">🌱 Xây thói quen mới</div>` + build.map(habitCard).join('');
+    if (quit.length) html += `<div class="section-title">🚫 Bỏ thói quen cũ</div>` + quit.map(habitCard).join('');
+    html += `<p class="hint" style="text-align:center;margin-top:14px">Chạm tên thói quen để sửa. Chạm vào ô ngày để đánh dấu bù ngày trước.</p>`;
+    view.innerHTML = html;
+  }
+
+  function navRow(label, kind, offset) {
+    return `<div class="navrow"><button type="button" data-act="nav" data-kind="${kind}" data-dir="-1" aria-label="Trước">${ICONS.chevL}</button>
+      <b>${label}</b>
+      <button type="button" data-act="nav" data-kind="${kind}" data-dir="1" aria-label="Sau" ${offset >= 0 ? 'disabled' : ''}>${ICONS.chevR}</button></div>`;
+  }
+  function monthOf(offset) {
+    const now = new Date();
+    const d = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+    return { year: d.getFullYear(), month: d.getMonth() };
+  }
+
+  function streakLine(h, t) {
+    const s = currentStreak(h.log, t);
+    const icon = h.type === 'quit' ? '🛡️' : '🔥';
+    if (s === 0) return `<span class="streak">${h.type === 'quit' ? 'Bắt đầu giữ từ hôm nay' : 'Chưa có chuỗi, bắt đầu hôm nay'}</span>`;
+    const keep = !h.log[t] ? ' · đánh dấu hôm nay để giữ chuỗi' : '';
+    return `<span class="streak ${s >= 3 ? 'hot' : ''}">${icon} <strong>${s}</strong> ngày liên tiếp${keep}</span>`;
+  }
+
+  function habitCard(h) {
+    const t = today();
+    const done = !!h.log[t];
+    let body = '';
+    if (ui.hview === 'week') body = weekBody(h, t);
+    else if (ui.hview === 'month') body = monthBody(h, t);
+    else if (ui.hview === 'all') body = allBody(h, t);
+    else body = c100Body(h, t);
+    return `<article class="habit ${h.type}" data-id="${h.id}">
+      <div class="hrow">
+        <button class="hname" type="button" data-act="edit-habit" data-id="${h.id}">
+          <span class="emoji">${esc(h.emoji)}</span>
+          <span class="hn"><b>${esc(h.name)}</b>${streakLine(h, t)}</span>
+        </button>
+        <button class="check ${done ? 'on' : ''}" type="button" data-act="toggle" data-id="${h.id}" data-date="${t}"
+          aria-label="${done ? 'Bỏ đánh dấu hôm nay' : 'Đánh dấu hôm nay'}">${ICONS.tick}</button>
+      </div>
+      <div class="hbody">${body}</div>
+    </article>`;
+  }
+
+  function dayBtn(h, d, t, cls, inner) {
+    const on = !!h.log[d];
+    const fut = d > t;
+    return `<button type="button" class="${cls} ${on ? 'on' : ''} ${d === t ? 'today' : ''} ${fut ? 'future' : ''}"
+      data-act="toggle" data-id="${h.id}" data-date="${d}" ${fut ? 'disabled' : ''} aria-label="${dm(d)}${on ? ' đã đánh dấu' : ''}">${inner}</button>`;
+  }
+  function weekBody(h, t) {
+    const ws = addDays(weekStart(t), ui.weekOffset * 7);
+    let cells = '', n = 0;
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(ws, i);
+      if (h.log[d]) n++;
+      cells += dayBtn(h, d, t, 'day', `<span>${WD_SHORT[i]}</span><b>${parseYmd(d).getDate()}</b>`);
+    }
+    return `<div class="week">${cells}</div><div class="sumline"><span>${n}/7 ngày trong tuần</span><span>${h.type === 'quit' ? 'Bỏ' : 'Xây'}</span></div>`;
+  }
+  function monthBody(h, t) {
+    const { year, month } = monthOf(ui.monthOffset);
+    const first = new Date(year, month, 1);
+    const days = new Date(year, month + 1, 0).getDate();
+    const lead = (first.getDay() + 6) % 7;
+    let cells = WD_SHORT.map(w => `<div class="wd">${w}</div>`).join('');
+    for (let i = 0; i < lead; i++) cells += '<div class="mday blank"></div>';
+    let n = 0, counted = 0;
+    for (let day = 1; day <= days; day++) {
+      const d = ymd(new Date(year, month, day));
+      if (h.log[d]) n++;
+      if (d <= t) counted++;
+      cells += dayBtn(h, d, t, 'mday', String(day));
+    }
+    const pct = counted ? Math.round((n / counted) * 100) : 0;
+    return `<div class="month">${cells}</div><div class="sumline"><span>${n}/${counted} ngày đã qua</span><span>${pct}%</span></div>`;
+  }
+  function allBody(h, t) {
+    const s = allTimeStats(h, t);
+    const weeks = 18;
+    const start = addDays(weekStart(t), -(weeks - 1) * 7);
+    let heat = '';
+    for (let i = 0; i < weeks * 7; i++) {
+      const d = addDays(start, i);
+      heat += `<i class="${h.log[d] ? 'on' : ''} ${d > t ? 'future' : ''} ${d === t ? 'today' : ''}" title="${dm(d)}"></i>`;
+    }
+    return `<div class="stats">
+        <div class="stat"><b>${s.current}</b><span>Chuỗi hiện tại</span></div>
+        <div class="stat"><b>${s.longest}</b><span>Chuỗi dài nhất</span></div>
+        <div class="stat"><b>${s.total}</b><span>Tổng số ngày</span></div>
+        <div class="stat"><b>${s.rate}%</b><span>Tỉ lệ từ ${dm(s.start)}</span></div>
+      </div>
+      <div class="heat" aria-label="18 tuần gần nhất">${heat}</div>
+      <div class="sumline"><span>18 tuần gần nhất</span><span>Bắt đầu ${dm(s.start)}/${parseYmd(s.start).getFullYear()}</span></div>`;
+  }
+  function c100Body(h, t) {
+    const c = challengeInfo(h, t);
+    if (!c) {
+      return `<div class="rowbtns"><button class="btn small block" type="button" data-act="start-challenge" data-id="${h.id}">🏁 Bắt đầu thử thách 100 ngày từ hôm nay</button></div>`;
+    }
+    let cells = '';
+    for (let i = 0; i < c.len; i++) {
+      const d = addDays(c.start, i);
+      const on = !!h.log[d];
+      const fut = d > t;
+      const miss = !on && d < t;
+      cells += `<button type="button" class="${on ? 'on' : ''} ${miss ? 'miss' : ''} ${d === t ? 'today' : ''} ${fut ? 'future' : ''}"
+        data-act="toggle" data-id="${h.id}" data-date="${d}" ${fut ? 'disabled' : ''} aria-label="Ngày ${i + 1}, ${dm(d)}">${i + 1}</button>`;
+    }
+    const head = c.finished
+      ? `<span>🏆 Đã kết thúc thử thách</span><b>${c.done}/${c.len}</b>`
+      : `<span>Ngày <b>${c.dayNum}</b>/${c.len} · bắt đầu ${dm(c.start)}</span><b>${c.done} ✓</b>`;
+    return `<div class="c100head">${head}</div>
+      <div class="bar"><i style="width:${c.pct}%"></i></div>
+      <div class="grid100">${cells}</div>
+      <div class="sumline"><span>Đã làm ${c.done} · lỡ ${c.missed} ngày</span><span>${c.pct}%</span></div>
+      <div class="rowbtns">
+        <button class="btn small" type="button" data-act="restart-challenge" data-id="${h.id}">${c.finished ? '🏁 Thử thách mới' : '↺ Bắt đầu lại'}</button>
+        <button class="btn small danger" type="button" data-act="stop-challenge" data-id="${h.id}">Dừng thử thách</button>
+      </div>`;
+  }
+
+  function toggleHabit(id, d) {
+    const h = data.habits.find(x => x.id === id);
+    if (!h || !isYmd(d) || d > today()) return;
+    if (h.log[d]) delete h.log[d];
+    else {
+      h.log[d] = true;
+      const s = currentStreak(h.log);
+      if (d === today() && MILESTONES.includes(s)) toast(`🎉 ${s} ngày liên tiếp! Giữ vững nhé.`);
+      const c = challengeInfo(h);
+      if (c && c.done === c.len) toast('🏆 Hoàn thành thử thách 100 ngày!');
+    }
+    save();
+    render();
+  }
+
+  /* ================= Bảng thêm/sửa thói quen ================= */
+  function openSheet(html) {
+    $('#sheet-root').innerHTML = `<div class="backdrop" data-act="close-sheet"></div><div class="sheet" role="dialog" aria-modal="true"><div class="grab"></div>${html}</div>`;
+  }
+  function closeSheet() { $('#sheet-root').innerHTML = ''; sheetCtx = null; }
+  const sheetOpen = () => !!$('#sheet-root').firstChild;
+
+  function typeHint(type) {
+    return type === 'quit'
+      ? 'Mỗi ngày bạn giữ được (không làm điều đó), chạm nút tròn để ghi nhận.'
+      : 'Mỗi ngày bạn làm được, chạm nút tròn để ghi nhận.';
+  }
+  function openHabitSheet(h, preset) {
+    const v = h || Object.assign({ name: '', emoji: '✅', type: 'build' }, preset || {});
+    sheetCtx = { kind: 'habit', id: h ? h.id : null, emoji: v.emoji, type: v.type };
+    const c = h ? challengeInfo(h) : null;
+    const cLabel = c
+      ? (c.finished ? `Thử thách 100 ngày (đã kết thúc, ${c.done}/${c.len})` : `Thử thách 100 ngày (đang ở ngày ${c.dayNum}/${c.len})`)
+      : 'Bắt đầu thử thách 100 ngày từ hôm nay';
+    openSheet(`
+      <h2>${h ? 'Sửa thói quen' : 'Thói quen mới'}</h2>
+      <label class="lbl" for="f-name">Tên thói quen</label>
+      <input class="field" id="f-name" maxlength="80" autocomplete="off" value="${esc(v.name)}" placeholder="VD: Đọc sách 20 phút">
+      <div class="lbl">Loại</div>
+      <div class="seg" data-field="type">
+        <button type="button" data-act="seg" data-val="build" class="${v.type === 'build' ? 'on' : ''}">🌱 Xây mới</button>
+        <button type="button" data-act="seg" data-val="quit" class="${v.type === 'quit' ? 'on' : ''}">🚫 Bỏ thói quen cũ</button>
+      </div>
+      <p class="hint" id="type-hint">${typeHint(v.type)}</p>
+      <div class="lbl">Biểu tượng</div>
+      <div class="emojis">${EMOJIS.map(e => `<button type="button" data-act="emoji" data-val="${e}" class="${e === v.emoji ? 'on' : ''}">${e}</button>`).join('')}</div>
+      <label class="checkline"><input type="checkbox" id="f-c100" ${h && h.challenge ? 'checked' : ''}><span>${cLabel}</span></label>
+      <div class="sheet-actions">
+        ${h ? '<button class="btn danger" type="button" data-act="delete-habit">Xóa</button>' : ''}
+        <span class="sp"></span>
+        <button class="btn" type="button" data-act="close-sheet">Hủy</button>
+        <button class="btn primary" type="button" data-act="save-habit">Lưu</button>
+      </div>`);
+    if (!h) $('#f-name').focus();
+  }
+  function saveHabit() {
+    const name = $('#f-name').value.trim();
+    if (!name) { toast('Hãy nhập tên thói quen'); $('#f-name').focus(); return; }
+    const wantC = $('#f-c100').checked;
+    if (sheetCtx.id) {
+      const h = data.habits.find(x => x.id === sheetCtx.id);
+      if (!h) return closeSheet();
+      h.name = name; h.emoji = sheetCtx.emoji; h.type = sheetCtx.type;
+      if (wantC && !h.challenge) h.challenge = { start: today(), length: CHALLENGE_LEN };
+      if (!wantC && h.challenge) h.challenge = null;
+    } else {
+      const maxOrder = data.habits.reduce((m, x) => Math.max(m, x.order), -1);
+      data.habits.push({
+        id: uid(), name, emoji: sheetCtx.emoji, type: sheetCtx.type, createdAt: today(), log: {},
+        challenge: wantC ? { start: today(), length: CHALLENGE_LEN } : null, order: maxOrder + 1,
+      });
+      if (wantC) ui.hview = 'c100';
+    }
+    save(); closeSheet(); render();
+    toast('Đã lưu');
+  }
+  function deleteHabit() {
+    const h = data.habits.find(x => x.id === sheetCtx.id);
+    if (!h) return closeSheet();
+    if (!confirm(`Xóa “${h.name}” cùng toàn bộ lịch sử đánh dấu?`)) return;
+    const idx = data.habits.indexOf(h);
+    data.habits.splice(idx, 1);
+    save(); closeSheet(); render();
+    toast('Đã xóa thói quen', 'Hoàn tác', () => { data.habits.splice(idx, 0, h); save(); render(); });
+  }
+
+  /* ================= Màn hình Ghi chép (4 ô) ================= */
+  function notesIn(cat) {
+    return data.notes.filter(n => n.cat === cat).sort((a, b) => (a.done - b.done) || (a.order - b.order));
+  }
+  function dateChip(n) {
+    if (!n.forDate) return '';
+    const t = today();
+    const cls = n.forDate <= t ? 'now' : n.forDate === addDays(t, 1) ? 'next' : '';
+    const label = n.forDate < t && !n.done ? 'Quá hạn ' + dm(n.forDate) : dateLabel(n.forDate);
+    return `<span class="ndate ${cls}">${label}</span>`;
+  }
+  function noteCard(n) {
+    return `<div class="note ${n.done ? 'done' : ''}" data-id="${n.id}" data-act="edit-note">
+      <button class="nchk" type="button" data-act="toggle-note" data-id="${n.id}" aria-label="${n.done ? 'Bỏ đánh dấu xong' : 'Đánh dấu xong'}">${ICONS.tick}</button>
+      <div class="nbody"><div class="ntext">${esc(n.text)}</div>${dateChip(n)}</div>
+    </div>`;
+  }
+  function renderNotes() {
+    const open = data.notes.filter(n => !n.done).length;
+    setHeader('Ghi chép', `${open} mục chưa xong · giữ và kéo thẻ để chuyển nhóm`, '');
+    const hide = data.settings.hideDone;
+    const doneCount = data.notes.filter(n => n.done).length;
+    let html = `<div class="ntools">
+      <button type="button" class="toggle ${hide ? 'on' : ''}" data-act="hide-done"><span class="knob"></span>Ẩn mục đã xong</button>
+      ${doneCount ? `<button type="button" class="btn small" data-act="clear-done">Dọn ${doneCount} mục xong</button>` : ''}
+    </div>`;
+    const exp = ui.expanded;
+    html += `<div class="quads ${exp ? 'has-exp' : ''}">`;
+    for (const c of CATS) {
+      const all = notesIn(c.id);
+      const list = hide ? all.filter(n => !n.done) : all;
+      const openN = all.filter(n => !n.done).length;
+      const cls = exp ? (exp === c.id ? 'exp' : 'mini') : '';
+      html += `<section class="quad q-${c.id} ${cls}" data-cat="${c.id}">
+        <header class="qhead">
+          <button type="button" class="qtitle" data-act="expand" data-cat="${c.id}" aria-label="${exp === c.id ? 'Thu nhỏ' : 'Phóng to'} ${c.name}">
+            <span class="qicon">${ICONS[c.icon]}</span>
+            <span class="qn"><b>${c.name}</b><small>${c.en}</small></span>
+            ${openN ? `<em>${openN}</em>` : ''}
+          </button>
+          <button type="button" class="qadd" data-act="add-note" data-cat="${c.id}" aria-label="Thêm vào ${c.name}">${ICONS.plus}</button>
+        </header>
+        <div class="qlist">${list.length ? list.map(noteCard).join('') : '<div class="qempty">Trống. Chạm + để thêm.</div>'}</div>
+      </section>`;
+    }
+    html += '</div>';
+    view.innerHTML = html;
+  }
+
+  function moveNote(id, cat, beforeId) {
+    const n = data.notes.find(x => x.id === id);
+    if (!n || !CAT_IDS.includes(cat)) return false;
+    const changed = n.cat !== cat;
+    const list = notesIn(cat).filter(x => x.id !== id);
+    let idx = beforeId ? list.findIndex(x => x.id === beforeId) : -1;
+    if (idx < 0) idx = list.length;
+    list.splice(idx, 0, n);
+    n.cat = cat;
+    list.forEach((x, i) => { x.order = i; });
+    save();
+    if (changed) toast(`Đã chuyển sang “${CATS.find(c => c.id === cat).name}”`);
+    return true;
+  }
+
+  function openNoteSheet(n, cat) {
+    const v = n || { text: '', cat: cat || 'tasks', forDate: null, done: false };
+    const t = today(), tm = addDays(t, 1);
+    let fd = 'none';
+    if (v.forDate === t) fd = 'today'; else if (v.forDate === tm) fd = 'tomorrow'; else if (v.forDate) fd = v.forDate;
+    sheetCtx = { kind: 'note', id: n ? n.id : null, cat: v.cat, forDate: fd };
+    const other = fd !== 'none' && fd !== 'today' && fd !== 'tomorrow';
+    openSheet(`
+      <h2>${n ? 'Sửa ghi chép' : 'Ghi chép mới'}</h2>
+      <textarea class="field" id="f-text" maxlength="4000" placeholder="Viết điều cần ghi...">${esc(v.text)}</textarea>
+      <div class="lbl">Nhóm</div>
+      <div class="seg wrap" data-field="cat">${CATS.map(c => `<button type="button" data-act="seg" data-val="${c.id}" class="${v.cat === c.id ? 'on' : ''}">${c.name}</button>`).join('')}</div>
+      <div class="lbl">Dành cho ngày</div>
+      <div class="seg" data-field="forDate">
+        <button type="button" data-act="seg" data-val="none" class="${fd === 'none' ? 'on' : ''}">Không</button>
+        <button type="button" data-act="seg" data-val="today" class="${fd === 'today' ? 'on' : ''}">Hôm nay</button>
+        <button type="button" data-act="seg" data-val="tomorrow" class="${fd === 'tomorrow' ? 'on' : ''}">Ngày mai</button>
+        ${other ? `<button type="button" data-act="seg" data-val="${fd}" class="on">${dm(fd)}</button>` : ''}
+      </div>
+      ${n ? `<label class="checkline"><input type="checkbox" id="f-done" ${v.done ? 'checked' : ''}><span>Đã xong</span></label>` : ''}
+      <div class="sheet-actions">
+        ${n ? '<button class="btn danger" type="button" data-act="delete-note">Xóa</button>' : ''}
+        <span class="sp"></span>
+        <button class="btn" type="button" data-act="close-sheet">Hủy</button>
+        <button class="btn primary" type="button" data-act="save-note">Lưu</button>
+      </div>`);
+    if (!n) $('#f-text').focus();
+  }
+  function resolveForDate(v) {
+    if (v === 'today') return today();
+    if (v === 'tomorrow') return addDays(today(), 1);
+    return isYmd(v) ? v : null;
+  }
+  function saveNote() {
+    const text = $('#f-text').value.trim();
+    if (!text) { toast('Hãy viết nội dung'); $('#f-text').focus(); return; }
+    const forDate = resolveForDate(sheetCtx.forDate);
+    if (sheetCtx.id) {
+      const n = data.notes.find(x => x.id === sheetCtx.id);
+      if (!n) return closeSheet();
+      if (n.cat !== sheetCtx.cat) { moveNote(n.id, sheetCtx.cat, (notesIn(sheetCtx.cat)[0] || {}).id); }
+      n.text = text; n.forDate = forDate;
+      const d = $('#f-done'); if (d) n.done = d.checked;
+    } else {
+      addNote(text, sheetCtx.cat, forDate);
+    }
+    save(); closeSheet(); render();
+  }
+  function addNote(text, cat, forDate) {
+    const minOrder = data.notes.filter(n => n.cat === cat).reduce((m, x) => Math.min(m, x.order), 0);
+    const n = { id: uid(), text, cat, done: false, createdAt: today(), forDate: forDate || null, order: minOrder - 1 };
+    data.notes.push(n);
+    save();
+    return n;
+  }
+  function removeNote(id, label) {
+    const idx = data.notes.findIndex(x => x.id === id);
+    if (idx < 0) return;
+    const [n] = data.notes.splice(idx, 1);
+    save(); render();
+    toast(label || 'Đã xóa', 'Hoàn tác', () => { data.notes.push(n); save(); render(); });
+  }
+
+  /* ================= Kéo thả thẻ (giữ rồi kéo) ================= */
+  const D = { s: null, suppressUntil: 0, lastTouch: 0 };
+  function dragStart(card, x, y, isMouse) {
+    if (D.s) return;
+    D.s = { card, id: card.dataset.id, x0: x, y0: y, x, y, isMouse, active: false, target: null };
+    if (!isMouse) D.s.timer = setTimeout(activateDrag, LONG_PRESS_MS);
+  }
+  function activateDrag() {
+    const s = D.s;
+    if (!s || s.active || !s.card.isConnected) return;
+    const r = s.card.getBoundingClientRect();
+    s.active = true;
+    s.dx = s.x0 - r.left; s.dy = s.y0 - r.top;
+    const g = s.card.cloneNode(true);
+    g.classList.add('ghost');
+    g.removeAttribute('data-act');
+    g.style.width = r.width + 'px';
+    document.body.appendChild(g);
+    s.ghost = g;
+    const ph = document.createElement('div');
+    ph.className = 'ph';
+    ph.style.height = r.height + 'px';
+    s.card.after(ph);
+    s.ph = ph;
+    s.card.classList.add('drag-src');
+    document.body.classList.add('dragging');
+    if (navigator.vibrate) navigator.vibrate(12);
+    positionGhost();
+    updateTarget();
+    requestAnimationFrame(autoScroll);
+  }
+  function positionGhost() {
+    const s = D.s;
+    s.ghost.style.transform = `translate(${s.x - s.dx}px, ${s.y - s.dy}px) scale(1.04) rotate(1.5deg)`;
+  }
+  function dragMove(x, y, ev) {
+    const s = D.s;
+    if (!s) return;
+    s.x = x; s.y = y;
+    if (!s.active) {
+      const dist = Math.hypot(x - s.x0, y - s.y0);
+      if (s.isMouse) { if (dist > 5) activateDrag(); else return; }
+      else { if (dist > 10) cancelDrag(); return; }
+    }
+    if (ev && ev.cancelable) ev.preventDefault();
+    positionGhost();
+    updateTarget();
+  }
+  function updateTarget() {
+    const s = D.s;
+    if (!s || !s.active) return;
+    const el = document.elementFromPoint(s.x, s.y);
+    const quad = el && el.closest ? el.closest('.quad') : null;
+    document.querySelectorAll('.quad.over').forEach(q => { if (q !== quad) q.classList.remove('over'); });
+    s.target = quad;
+    if (!quad) return;
+    quad.classList.add('over');
+    if (quad.classList.contains('mini')) return;
+    const list = quad.querySelector('.qlist');
+    const cards = [...list.querySelectorAll('.note:not(.drag-src)')];
+    let before = null;
+    for (const c of cards) {
+      const r = c.getBoundingClientRect();
+      if (s.y < r.top + r.height / 2) { before = c; break; }
+    }
+    const empty = list.querySelector('.qempty');
+    if (empty) empty.style.display = 'none';
+    if (before) { if (s.ph.nextElementSibling !== before) list.insertBefore(s.ph, before); }
+    else if (s.ph.parentNode !== list || s.ph !== list.lastElementChild) list.appendChild(s.ph);
+  }
+  function autoScroll() {
+    const s = D.s;
+    if (!s || !s.active) return;
+    const q = s.target;
+    if (q && !q.classList.contains('mini')) {
+      const list = q.querySelector('.qlist');
+      const r = list.getBoundingClientRect();
+      const edge = 40;
+      if (s.y < r.top + edge && list.scrollTop > 0) { list.scrollTop -= 7; updateTarget(); }
+      else if (s.y > r.bottom - edge && list.scrollTop + list.clientHeight < list.scrollHeight) { list.scrollTop += 7; updateTarget(); }
+    }
+    requestAnimationFrame(autoScroll);
+  }
+  function cleanupDrag() {
+    const s = D.s;
+    if (!s) return;
+    clearTimeout(s.timer);
+    if (s.ghost) s.ghost.remove();
+    if (s.ph) s.ph.remove();
+    if (s.card) s.card.classList.remove('drag-src');
+    document.body.classList.remove('dragging');
+    document.querySelectorAll('.quad.over').forEach(q => q.classList.remove('over'));
+    D.s = null;
+  }
+  function cancelDrag() {
+    const wasActive = D.s && D.s.active;
+    cleanupDrag();
+    if (wasActive) render();
+  }
+  function dragEnd() {
+    const s = D.s;
+    if (!s) return;
+    if (!s.active) { cleanupDrag(); return; }
+    let cat = null, beforeId = null;
+    if (s.target) {
+      cat = s.target.dataset.cat;
+      if (s.target.classList.contains('mini')) {
+        const first = notesIn(cat).find(n => n.id !== s.id);
+        beforeId = first ? first.id : null;
+      } else {
+        let n = s.ph.nextElementSibling;
+        while (n && !(n.classList.contains('note') && !n.classList.contains('drag-src'))) n = n.nextElementSibling;
+        beforeId = n ? n.dataset.id : null;
+      }
+    }
+    const id = s.id;
+    cleanupDrag();
+    D.suppressUntil = performance.now() + 450;
+    if (cat) moveNote(id, cat, beforeId);
+    render();
+  }
+  function initDrag() {
+    view.addEventListener('touchstart', e => {
+      D.lastTouch = performance.now();
+      if (e.touches.length > 1) { if (D.s) cancelDrag(); return; }
+      const card = e.target.closest('.note');
+      if (!card || e.target.closest('.nchk') || card.classList.contains('ghost')) return;
+      const t = e.touches[0];
+      dragStart(card, t.clientX, t.clientY, false);
+    }, { passive: true });
+    document.addEventListener('touchmove', e => {
+      if (!D.s) return;
+      const t = e.touches[0];
+      dragMove(t.clientX, t.clientY, e);
+    }, { passive: false });
+    document.addEventListener('touchend', e => {
+      D.lastTouch = performance.now();
+      if (!D.s) return;
+      if (D.s.active && e.cancelable) e.preventDefault();
+      dragEnd();
+    }, { passive: false });
+    document.addEventListener('touchcancel', () => { if (D.s) cancelDrag(); });
+    view.addEventListener('mousedown', e => {
+      if (e.button !== 0 || performance.now() - D.lastTouch < 800) return;
+      const card = e.target.closest('.note');
+      if (!card || e.target.closest('.nchk')) return;
+      dragStart(card, e.clientX, e.clientY, true);
+    });
+    document.addEventListener('mousemove', e => { if (D.s && D.s.isMouse) dragMove(e.clientX, e.clientY, e); });
+    document.addEventListener('mouseup', () => { if (D.s && D.s.isMouse) dragEnd(); });
+    view.addEventListener('contextmenu', e => { if (e.target.closest('.note')) e.preventDefault(); });
+  }
+
+  /* ================= Màn hình Cuối ngày ================= */
+  let evCat = 'tasks';
+  function renderEvening() {
+    const t = today(), tm = addDays(t, 1);
+    const hour = data.settings.remindHour;
+    const late = new Date().getHours() >= hour;
+    const doneTonight = !!data.evening[t];
+    setHeader('Cuối ngày', `${weekdayLong(t)}, ${dm(t)} · nhắc lúc ${hour}:00`, '');
+    let html = '';
+    if (doneTonight) {
+      html += `<div class="ev-intro ev-done"><div class="moon">✅</div><div><b>Xong phần cuối ngày rồi</b><p>Ngày mai mở app sẽ thấy các việc đã lên kế hoạch. Chúc ngủ ngon.</p></div></div>`;
+    } else if (late) {
+      html += `<div class="ev-intro"><div class="moon">🌙</div><div><b>Ngày hôm nay sắp khép lại</b><p>Dành 2 phút: đánh dấu thói quen, ghi lại hôm nay, lên kế hoạch cho ngày mai.</p></div></div>`;
+    } else {
+      html += `<p class="hint" style="margin:0 2px 4px">Lời nhắc sẽ hiện khi bạn mở app sau ${hour}:00. Bạn có thể lên kế hoạch bất cứ lúc nào.</p>`;
+    }
+
+    const hs = sortedHabits();
+    if (hs.length) {
+      html += `<div class="section-title">1 · Thói quen hôm nay (${hs.filter(h => h.log[t]).length}/${hs.length})</div><div class="list">`;
+      html += hs.map(h => `<div class="li"><span class="em">${esc(h.emoji)}</span>
+        <div class="grow">${esc(h.name)}<div class="sub">${h.type === 'quit' ? '🛡️' : '🔥'} ${currentStreak(h.log, t)} ngày liên tiếp</div></div>
+        <button type="button" class="mini-check ${h.log[t] ? 'on' : ''}" data-act="toggle" data-id="${h.id}" data-date="${t}" aria-label="Đánh dấu ${esc(h.name)}">${ICONS.tick}</button></div>`).join('');
+      html += '</div>';
+    }
+
+    const pending = data.notes.filter(n => !n.done && n.forDate && n.forDate <= t)
+      .sort((a, b) => (a.forDate < b.forDate ? -1 : 1));
+    html += `<div class="section-title">2 · Việc đã hẹn cho hôm nay</div>`;
+    if (pending.length) {
+      html += '<div class="list">' + pending.map(n => `<div class="li">
+        <button type="button" class="mini-check" data-act="toggle-note" data-id="${n.id}" aria-label="Xong">${ICONS.tick}</button>
+        <div class="grow">${esc(n.text)}<div class="sub">${CATS.find(c => c.id === n.cat).name}${n.forDate < t ? ' · hẹn ' + dm(n.forDate) : ''}</div></div>
+        <button type="button" class="btn small" data-act="ev-tomorrow" data-id="${n.id}">Sang mai</button></div>`).join('') + '</div>';
+    } else {
+      html += `<p class="hint">Không còn việc nào tồn đọng cho hôm nay.</p>`;
+    }
+
+    html += `<div class="section-title">3 · Ghi lại hôm nay</div>
+      <textarea class="journal" id="journal" data-date="${t}" placeholder="Hôm nay có gì tốt? Học được gì? Điều gì muốn buông bỏ?">${esc(data.journal[t] || '')}</textarea>`;
+
+    const tomorrowNotes = data.notes.filter(n => n.forDate === tm).sort((a, b) => (a.done - b.done) || (a.order - b.order));
+    html += `<div class="section-title">4 · Kế hoạch ${weekdayLong(tm)}, ${dm(tm)}</div>`;
+    if (tomorrowNotes.length) {
+      html += '<div class="list">' + tomorrowNotes.map(n => `<div class="li ${n.done ? 'done' : ''}">
+        <button type="button" class="mini-check ${n.done ? 'on' : ''}" data-act="toggle-note" data-id="${n.id}" aria-label="Xong">${ICONS.tick}</button>
+        <div class="grow">${esc(n.text)}<div class="sub">${CATS.find(c => c.id === n.cat).name}</div></div>
+        <button type="button" class="x" data-act="ev-remove" data-id="${n.id}" aria-label="Xóa">×</button></div>`).join('') + '</div>';
+    }
+    html += `<div class="addrow"><input id="tm-input" maxlength="4000" enterkeyhint="done" autocomplete="off" placeholder="Thêm việc cho ngày mai..."><button type="button" class="btn primary" data-act="ev-add">Thêm</button></div>
+      <div class="catpick">${CATS.map(c => `<button type="button" data-act="ev-cat" data-cat="${c.id}" class="${evCat === c.id ? 'on' : ''}">${c.name}</button>`).join('')}</div>`;
+
+    html += `<div style="margin-top:22px">${doneTonight
+      ? '<button type="button" class="btn block" data-act="ev-reopen">Mở lại phần cuối ngày</button>'
+      : '<button type="button" class="btn accent block" data-act="ev-done">🌙 Xong cho hôm nay</button>'}</div>`;
+
+    const past = Object.keys(data.journal).filter(k => k < t && data.journal[k].trim()).sort().reverse().slice(0, 30);
+    if (past.length) {
+      html += `<details class="past"><summary>Nhật ký các ngày trước (${past.length})</summary>
+        ${past.map(k => `<div class="jentry"><b>${weekdayLong(k)}, ${dm(k)}/${parseYmd(k).getFullYear()}</b>${esc(data.journal[k])}</div>`).join('')}</details>`;
+    }
+    view.innerHTML = html;
+  }
+  function addTomorrow() {
+    const inp = $('#tm-input');
+    const text = inp.value.trim();
+    if (!text) { inp.focus(); return; }
+    addNote(text, evCat, addDays(today(), 1));
+    render();
+    const again = $('#tm-input');
+    if (again) again.focus();
+  }
+
+  /* ================= Lời nhắc cuối ngày ================= */
+  function maybeEvening() {
+    if (ui.renderedDay !== today() && !D.s && !sheetOpen()) render(); // sang ngày mới
+    if (eveningDue() && data.settings.lastAuto !== today() && !D.s && !sheetOpen()) {
+      data.settings.lastAuto = today();
+      save();
+      ui.tab = 'evening';
+      render();
+      toast(`🌙 ${data.settings.remindHour}:00 rồi. Dành 2 phút ghi lại hôm nay và lên kế hoạch ngày mai nhé.`, null, null, 6000);
+    } else {
+      renderTabs();
+    }
+  }
+
+  /* ================= Cài đặt, sao lưu ================= */
+  function isStandalone() {
+    return window.navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  }
+  function renderSettings() {
+    setHeader('Cài đặt', 'Lời nhắc, sao lưu, cài đặt app', '');
+    const s = data.settings;
+    const last = s.lastBackup ? new Date(s.lastBackup) : null;
+    const hours = [];
+    for (let h = 17; h <= 23; h++) hours.push(h);
+    let html = '';
+    if (!isStandalone()) {
+      html += `<div class="card"><b>📲 Cài lên màn hình chính</b>
+        <ol class="steps"><li>Mở trang này bằng <b>Safari</b>.</li><li>Chạm nút <b>Chia sẻ</b> (ô vuông có mũi tên lên).</li><li>Chọn <b>Thêm vào MH chính</b>, rồi <b>Thêm</b>.</li></ol>
+        <p class="hint">Sau đó mở app từ biểu tượng trên màn hình chính, app chạy toàn màn hình và dùng được cả khi không có mạng.</p></div>`;
+    }
+    html += `<div class="section-title">Nhắc cuối ngày</div>
+      <div class="card"><div class="set-row"><span>Giờ nhắc ghi chép và lên kế hoạch</span>
+        <select id="remind-hour">${hours.map(h => `<option value="${h}" ${h === s.remindHour ? 'selected' : ''}>${h}:00</option>`).join('')}</select></div>
+        <p class="hint">Khi bạn mở app sau giờ này, app tự mở trang Cuối ngày.</p>
+        <p class="hint">Muốn iPhone tự báo đúng 21:00 kể cả khi chưa mở app: chạm nút dưới, rồi chọn <b>Thêm tất cả</b> để đưa lời nhắc lặp lại hằng ngày vào app Lịch.</p>
+        <div class="rowbtns"><a class="btn small" href="nhac-nho-21h.ics">📅 Thêm nhắc 21:00 vào Lịch</a></div></div>`;
+    html += `<div class="section-title">Sao lưu dữ liệu</div>
+      <div class="card"><p style="margin:0 0 4px;font-size:14px">Dữ liệu chỉ nằm trên iPhone này. Thỉnh thoảng hãy xuất một file sao lưu (lưu vào app Tệp hoặc gửi cho chính mình).</p>
+        <p class="hint">Lần sao lưu gần nhất: ${last ? `${pad(last.getDate())}/${pad(last.getMonth() + 1)}/${last.getFullYear()}` : 'chưa có'}</p>
+        <div class="rowbtns"><button type="button" class="btn primary" data-act="export">💾 Xuất file sao lưu</button>
+        <button type="button" class="btn" data-act="import">📂 Nhập từ file</button></div></div>`;
+    html += `<div class="section-title">Thống kê</div>
+      <div class="card" style="font-size:14px">${data.habits.length} thói quen · ${data.notes.length} ghi chép · ${Object.keys(data.journal).length} ngày nhật ký</div>`;
+    html += `<div class="section-title">Khác</div>
+      <div class="card"><button type="button" class="btn danger block" data-act="clear-all">Xóa toàn bộ dữ liệu</button></div>
+      <p class="hint" style="text-align:center">Phiên bản ${APP_VERSION}</p>`;
+    view.innerHTML = html;
+  }
+
+  function backupJson() {
+    return JSON.stringify(Object.assign({ app: 'thoi-quen-ghi-chep', appVersion: APP_VERSION, exportedAt: new Date().toISOString() }, data), null, 2);
+  }
+  async function exportData() {
+    const name = `thoi-quen-sao-luu-${today()}.json`;
+    const json = backupJson();
+    let file = null;
+    try { file = new File([json], name, { type: 'application/json' }); } catch (e) { /* trình duyệt cũ */ }
+    try {
+      if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: name });
+        markBackup();
+        return;
+      }
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+    }
+    const blob = file || new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    markBackup();
+  }
+  function markBackup() {
+    data.settings.lastBackup = new Date().toISOString();
+    save(); render();
+    toast('Đã tạo file sao lưu');
+  }
+  function importText(text, skipConfirm) {
+    let next;
+    try { next = normalize(JSON.parse(text)); }
+    catch (e) { toast('Không đọc được file: ' + (e.message || 'sai định dạng')); return false; }
+    const msg = `Thay toàn bộ dữ liệu hiện tại bằng file này?\n(${next.habits.length} thói quen, ${next.notes.length} ghi chép)`;
+    if (!skipConfirm && !confirm(msg)) return false;
+    data = next;
+    save(); render();
+    toast('Đã khôi phục dữ liệu');
+    return true;
+  }
+
+  /* ================= Xử lý chạm ================= */
+  function setSeg(btn) {
+    const seg = btn.closest('.seg');
+    seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === btn));
+    const field = seg.dataset.field;
+    if (sheetCtx && field) sheetCtx[field] = btn.dataset.val;
+    if (field === 'type') $('#type-hint').textContent = typeHint(btn.dataset.val);
+  }
+
+  document.addEventListener('click', e => {
+    if (performance.now() < D.suppressUntil) { e.preventDefault(); e.stopPropagation(); return; }
+    const el = e.target.closest('[data-act]');
+    if (!el) return;
+    const act = el.dataset.act, id = el.dataset.id;
+    switch (act) {
+      case 'tab': ui.tab = el.dataset.tab; closeSheet(); render(); view.scrollTop = 0; break;
+      case 'goto-notes': ui.tab = 'notes'; render(); break;
+      case 'add-habit': openHabitSheet(null); break;
+      case 'suggest': openHabitSheet(null, SUGGEST[Number(el.dataset.i)]); break;
+      case 'edit-habit': openHabitSheet(data.habits.find(h => h.id === id)); break;
+      case 'toggle': toggleHabit(id, el.dataset.date); break;
+      case 'hview': ui.hview = el.dataset.v; render(); break;
+      case 'nav':
+        if (el.dataset.kind === 'week') ui.weekOffset = Math.min(0, ui.weekOffset + Number(el.dataset.dir));
+        else ui.monthOffset = Math.min(0, ui.monthOffset + Number(el.dataset.dir));
+        render(); break;
+      case 'start-challenge': case 'restart-challenge': {
+        const h = data.habits.find(x => x.id === id);
+        if (!h) break;
+        if (act === 'restart-challenge' && h.challenge && !challengeInfo(h).finished && !confirm('Bắt đầu lại thử thách từ hôm nay? Các ngày đã đánh dấu vẫn được giữ trong lịch sử.')) break;
+        h.challenge = { start: today(), length: CHALLENGE_LEN };
+        save(); render(); toast('🏁 Bắt đầu thử thách 100 ngày. Ngày 1!');
+        break;
+      }
+      case 'stop-challenge': {
+        const h = data.habits.find(x => x.id === id);
+        if (!h || !confirm('Dừng thử thách 100 ngày của thói quen này?')) break;
+        h.challenge = null; save(); render(); break;
+      }
+      case 'add-note': openNoteSheet(null, el.dataset.cat); break;
+      case 'edit-note': openNoteSheet(data.notes.find(n => n.id === id)); break;
+      case 'toggle-note': {
+        const n = data.notes.find(x => x.id === id);
+        if (n) { n.done = !n.done; save(); render(); }
+        break;
+      }
+      case 'expand': ui.expanded = ui.expanded === el.dataset.cat ? null : el.dataset.cat; render(); break;
+      case 'hide-done': data.settings.hideDone = !data.settings.hideDone; save(); render(); break;
+      case 'clear-done': {
+        const done = data.notes.filter(n => n.done);
+        if (!done.length || !confirm(`Xóa ${done.length} mục đã xong?`)) break;
+        data.notes = data.notes.filter(n => !n.done);
+        save(); render();
+        toast(`Đã dọn ${done.length} mục`, 'Hoàn tác', () => { data.notes = data.notes.concat(done); save(); render(); });
+        break;
+      }
+      case 'ev-tomorrow': {
+        const n = data.notes.find(x => x.id === id);
+        if (n) { n.forDate = addDays(today(), 1); save(); render(); toast('Đã dời sang ngày mai'); }
+        break;
+      }
+      case 'ev-remove': removeNote(id); break;
+      case 'ev-cat': evCat = el.dataset.cat; render(); break;
+      case 'ev-add': addTomorrow(); break;
+      case 'ev-done': data.evening[today()] = true; save(); render(); view.scrollTop = 0; toast('🌙 Chúc ngủ ngon!'); break;
+      case 'ev-reopen': delete data.evening[today()]; save(); render(); break;
+      case 'export': exportData(); break;
+      case 'import': $('#import-file').value = ''; $('#import-file').click(); break;
+      case 'clear-all':
+        if (confirm('Xóa TOÀN BỘ thói quen, ghi chép và nhật ký trên máy này? Nên xuất file sao lưu trước.') && confirm('Chắc chắn xóa? Không thể hoàn tác.')) {
+          data = blank(); save(); render(); toast('Đã xóa toàn bộ dữ liệu');
+        }
+        break;
+      // trong bảng trượt
+      case 'close-sheet': closeSheet(); break;
+      case 'seg': setSeg(el); break;
+      case 'emoji':
+        el.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el));
+        sheetCtx.emoji = el.dataset.val; break;
+      case 'save-habit': saveHabit(); break;
+      case 'delete-habit': deleteHabit(); break;
+      case 'save-note': saveNote(); break;
+      case 'delete-note': { const nid = sheetCtx.id; closeSheet(); removeNote(nid); break; }
+    }
+  });
+
+  let journalTimer = null;
+  document.addEventListener('input', e => {
+    if (e.target.id === 'journal') {
+      const d = e.target.dataset.date, v = e.target.value;
+      clearTimeout(journalTimer);
+      journalTimer = setTimeout(() => {
+        if (v.trim()) data.journal[d] = v; else delete data.journal[d];
+        save();
+      }, 300);
+    }
+  });
+  document.addEventListener('change', e => {
+    if (e.target.id === 'remind-hour') {
+      data.settings.remindHour = Number(e.target.value);
+      data.settings.lastAuto = null;
+      save(); render();
+      toast(`Sẽ nhắc lúc ${data.settings.remindHour}:00`);
+    }
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && e.target.id === 'tm-input' && !e.isComposing) { e.preventDefault(); addTomorrow(); }
+    if (e.key === 'Escape' && sheetOpen()) closeSheet();
+  });
+  $('#import-file').addEventListener('change', e => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => importText(String(r.result));
+    r.readAsText(f);
+  });
+  // Lưu nhật ký ngay khi app bị đóng/ẩn
+  document.addEventListener('visibilitychange', () => {
+    const j = $('#journal');
+    if (document.visibilityState === 'hidden' && j) {
+      clearTimeout(journalTimer);
+      if (j.value.trim()) data.journal[j.dataset.date] = j.value; else delete data.journal[j.dataset.date];
+      save();
+    }
+    if (document.visibilityState === 'visible') maybeEvening();
+  });
+
+  /* ================= Khởi động ================= */
+  initDrag();
+  render();
+  maybeEvening();
+  setInterval(maybeEvening, 30000);
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+
+  // Dùng cho kiểm thử tự động
+  window.__app = {
+    get data() { return data; }, ui, currentStreak, longestStreak, challengeInfo, allTimeStats, moveNote, notesIn,
+    toggleHabit, importText, backupJson, normalize, today, addDays, render,
+  };
+})();
