@@ -1,6 +1,6 @@
 /* Service worker: giúp app mở được cả khi không có mạng.
    Khi sửa file app, tăng số phiên bản dưới đây để điện thoại lấy bản mới. */
-const CACHE = 'thoiquen-v1';
+const CACHE = 'thoiquen-v2';
 const ASSETS = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {

@@ -2,7 +2,10 @@
 'use strict';
 (function () {
   const KEY = 'thoiquen.v1';
-  const APP_VERSION = '1.0.0';
+  const APP_VERSION = '1.1.0';
+  // NHẬP LẠI DỮ LIỆU CŨ: cho chọn ngày bắt đầu thói quen và đánh dấu bù từ ngày này đến hôm nay.
+  // Khi nhập xong, đổi thành null để khóa: thói quen mới chỉ bắt đầu từ hôm nay.
+  const BACKFILL_FROM = '2026-11-01';
   const LONG_PRESS_MS = 320;
   const CHALLENGE_LEN = 100;
   const MILESTONES = [3, 7, 14, 21, 30, 50, 66, 100, 150, 200, 365, 500, 1000];
@@ -49,6 +52,8 @@
   function parseYmd(s) { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); }
   function addDays(s, n) { const d = parseYmd(s); d.setDate(d.getDate() + n); return ymd(d); }
   function today() { return ymd(new Date()); }
+  function minStart() { const t = today(); return BACKFILL_FROM && BACKFILL_FROM < t ? BACKFILL_FROM : t; }
+  function clampStart(v) { const t = today(), m = minStart(); return !isYmd(v) ? t : v < m ? m : v > t ? t : v; }
   function diffDays(a, b) { return Math.round((parseYmd(b) - parseYmd(a)) / 86400000); } // b - a
   function weekStart(s) { const d = parseYmd(s); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return ymd(d); }
   function dm(s) { const d = parseYmd(s); return pad(d.getDate()) + '/' + pad(d.getMonth() + 1); }
@@ -256,6 +261,7 @@
     const planned = data.notes.filter(n => !n.done && n.forDate && n.forDate <= t).length;
     if (planned) html += `<button class="banner" type="button" data-act="goto-notes">📋 Có ${planned} việc đã lên kế hoạch cho hôm nay</button>`;
     if (eveningDue()) html += `<button class="banner" type="button" data-act="tab" data-tab="evening">🌙 Đã ${data.settings.remindHour}:00. Ghi lại hôm nay và lên kế hoạch ngày mai</button>`;
+    if (BACKFILL_FROM && minStart() < t) html += `<div class="banner soft">🗂️ Đang mở chế độ nhập dữ liệu cũ: chọn ngày bắt đầu từ ${dm(minStart())}/${parseYmd(minStart()).getFullYear()} (chạm tên thói quen) rồi đánh dấu bù trong xem Tuần hoặc Tháng.</div>`;
     if (backupDue()) html += `<button class="banner soft" type="button" data-act="tab" data-tab="settings">💾 Đã lâu chưa sao lưu. Chạm để lưu một file dự phòng.</button>`;
 
     if (!hs.length) {
@@ -329,7 +335,7 @@
 
   function dayBtn(h, d, t, cls, inner) {
     const on = !!h.log[d];
-    const fut = d > t;
+    const fut = d > t || (d < h.createdAt && !on); // tương lai hoặc trước ngày bắt đầu: khóa
     return `<button type="button" class="${cls} ${on ? 'on' : ''} ${d === t ? 'today' : ''} ${fut ? 'future' : ''}"
       data-act="toggle" data-id="${h.id}" data-date="${d}" ${fut ? 'disabled' : ''} aria-label="${dm(d)}${on ? ' đã đánh dấu' : ''}">${inner}</button>`;
   }
@@ -354,11 +360,11 @@
     for (let day = 1; day <= days; day++) {
       const d = ymd(new Date(year, month, day));
       if (h.log[d]) n++;
-      if (d <= t) counted++;
+      if (d <= t && d >= habitStart(h)) counted++;
       cells += dayBtn(h, d, t, 'mday', String(day));
     }
     const pct = counted ? Math.round((n / counted) * 100) : 0;
-    return `<div class="month">${cells}</div><div class="sumline"><span>${n}/${counted} ngày đã qua</span><span>${pct}%</span></div>`;
+    return `<div class="month">${cells}</div><div class="sumline"><span>${n}/${counted} ngày (tính từ ngày bắt đầu)</span><span>${pct}%</span></div>`;
   }
   function allBody(h, t) {
     const s = allTimeStats(h, t);
@@ -408,6 +414,7 @@
   function toggleHabit(id, d) {
     const h = data.habits.find(x => x.id === id);
     if (!h || !isYmd(d) || d > today()) return;
+    if (!h.log[d] && d < h.createdAt) return;
     if (h.log[d]) delete h.log[d];
     else {
       h.log[d] = true;
@@ -436,9 +443,12 @@
     const v = h || Object.assign({ name: '', emoji: '✅', type: 'build' }, preset || {});
     sheetCtx = { kind: 'habit', id: h ? h.id : null, emoji: v.emoji, type: v.type };
     const c = h ? challengeInfo(h) : null;
+    const canPick = minStart() < today();
+    const startVal = h ? h.createdAt : today();
+    const cStartVal = h && h.challenge ? h.challenge.start : startVal;
     const cLabel = c
       ? (c.finished ? `Thử thách 100 ngày (đã kết thúc, ${c.done}/${c.len})` : `Thử thách 100 ngày (đang ở ngày ${c.dayNum}/${c.len})`)
-      : 'Bắt đầu thử thách 100 ngày từ hôm nay';
+      : (canPick ? 'Tham gia thử thách 100 ngày' : 'Bắt đầu thử thách 100 ngày từ hôm nay');
     openSheet(`
       <h2>${h ? 'Sửa thói quen' : 'Thói quen mới'}</h2>
       <label class="lbl" for="f-name">Tên thói quen</label>
@@ -451,7 +461,12 @@
       <p class="hint" id="type-hint">${typeHint(v.type)}</p>
       <div class="lbl">Biểu tượng</div>
       <div class="emojis">${EMOJIS.map(e => `<button type="button" data-act="emoji" data-val="${e}" class="${e === v.emoji ? 'on' : ''}">${e}</button>`).join('')}</div>
+      ${canPick ? `<label class="lbl" for="f-start">Ngày bắt đầu thói quen</label>
+      <input class="field" type="date" id="f-start" min="${minStart()}" max="${today()}" value="${esc(startVal)}">
+      <p class="hint">Chọn từ ${dm(minStart())}/${parseYmd(minStart()).getFullYear()} để nhập lại dữ liệu cũ. Sau đó đánh dấu bù các ngày trong xem Tuần hoặc Tháng.</p>` : ''}
       <label class="checkline"><input type="checkbox" id="f-c100" ${h && h.challenge ? 'checked' : ''}><span>${cLabel}</span></label>
+      ${canPick ? `<label class="lbl" for="f-cstart">Ngày bắt đầu thử thách 100 ngày</label>
+      <input class="field" type="date" id="f-cstart" min="${minStart()}" max="${today()}" value="${esc(cStartVal)}">` : ''}
       <div class="sheet-actions">
         ${h ? '<button class="btn danger" type="button" data-act="delete-habit">Xóa</button>' : ''}
         <span class="sp"></span>
@@ -464,17 +479,22 @@
     const name = $('#f-name').value.trim();
     if (!name) { toast('Hãy nhập tên thói quen'); $('#f-name').focus(); return; }
     const wantC = $('#f-c100').checked;
+    const fs = $('#f-start'), fc = $('#f-cstart');
+    const start = fs ? clampStart(fs.value) : null;
+    const cStart = fc ? clampStart(fc.value) : today();
     if (sheetCtx.id) {
       const h = data.habits.find(x => x.id === sheetCtx.id);
       if (!h) return closeSheet();
       h.name = name; h.emoji = sheetCtx.emoji; h.type = sheetCtx.type;
-      if (wantC && !h.challenge) h.challenge = { start: today(), length: CHALLENGE_LEN };
+      if (start) h.createdAt = start;
+      if (wantC && !h.challenge) h.challenge = { start: cStart, length: CHALLENGE_LEN };
+      else if (wantC && fc) h.challenge.start = cStart;
       if (!wantC && h.challenge) h.challenge = null;
     } else {
       const maxOrder = data.habits.reduce((m, x) => Math.max(m, x.order), -1);
       data.habits.push({
-        id: uid(), name, emoji: sheetCtx.emoji, type: sheetCtx.type, createdAt: today(), log: {},
-        challenge: wantC ? { start: today(), length: CHALLENGE_LEN } : null, order: maxOrder + 1,
+        id: uid(), name, emoji: sheetCtx.emoji, type: sheetCtx.type, createdAt: start || today(), log: {},
+        challenge: wantC ? { start: cStart, length: CHALLENGE_LEN } : null, order: maxOrder + 1,
       });
       if (wantC) ui.hview = 'c100';
     }
@@ -1010,6 +1030,8 @@
         break;
       // trong bảng trượt
       case 'close-sheet': closeSheet(); break;
+      case 'quote-close': closeQuote(); break;
+      case 'quote-next': $('#quote-root .qcard').outerHTML = quoteHtml(pickQuote()); break;
       case 'seg': setSeg(el); break;
       case 'emoji':
         el.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el));
@@ -1042,7 +1064,7 @@
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Enter' && e.target.id === 'tm-input' && !e.isComposing) { e.preventDefault(); addTomorrow(); }
-    if (e.key === 'Escape' && sheetOpen()) closeSheet();
+    if (e.key === 'Escape') { if ($('#quote-root').classList.contains('show')) closeQuote(); else if (sheetOpen()) closeSheet(); }
   });
   $('#import-file').addEventListener('change', e => {
     const f = e.target.files && e.target.files[0];
@@ -1059,13 +1081,80 @@
       if (j.value.trim()) data.journal[j.dataset.date] = j.value; else delete data.journal[j.dataset.date];
       save();
     }
-    if (document.visibilityState === 'visible') maybeEvening();
+    if (document.visibilityState === 'hidden') hiddenAt = performance.now();
+    if (document.visibilityState === 'visible') {
+      if (hiddenAt !== null && performance.now() - hiddenAt >= QUOTE_GAP_MS && !sheetOpen()) showQuote();
+      hiddenAt = null;
+      maybeEvening();
+    }
   });
+
+
+  /* ================= Câu truyền động lực =================
+     Câu nguồn nước ngoài: tiếng Việt (dịch) trước, nguyên văn tiếng Anh sau. */
+  const AH = 'James Clear, Atomic Habits';
+  const QUOTES = [
+    { vi: 'Bạn không vươn lên tầm mục tiêu của mình. Bạn rơi xuống tầm hệ thống của mình.', en: 'You do not rise to the level of your goals. You fall to the level of your systems.', src: AH },
+    { vi: 'Mỗi hành động bạn làm là một lá phiếu bầu cho con người mà bạn muốn trở thành.', en: 'Every action you take is a vote for the type of person you wish to become.', src: AH },
+    { vi: 'Thói quen là lãi kép của sự tiến bộ bản thân.', en: 'Habits are the compound interest of self-improvement.', src: AH },
+    { vi: 'Nếu mỗi ngày tốt hơn 1% trong suốt một năm, cuối năm bạn sẽ tốt hơn khoảng 37 lần.', en: 'If you can get 1 percent better each day for one year, you’ll end up thirty-seven times better by the time you’re done.', src: AH },
+    { vi: 'Thành công là kết quả của thói quen hằng ngày, không phải của một lần lột xác trong đời.', en: 'Success is the product of daily habits—not once-in-a-lifetime transformations.', src: AH },
+    { vi: 'Hãy quan tâm đến hướng đi hiện tại của bạn nhiều hơn là kết quả hiện tại.', en: 'You should be far more concerned with your current trajectory than with your current results.', src: AH },
+    { vi: 'Mục tiêu tốt cho việc định hướng, nhưng hệ thống mới là thứ giúp bạn tiến bộ.', en: 'Goals are good for setting a direction, but systems are best for making progress.', src: AH },
+    { vi: 'Cách hiệu quả nhất để thay đổi thói quen là tập trung vào con người bạn muốn trở thành, không phải vào điều bạn muốn đạt được.', en: 'The most effective way to change your habits is to focus not on what you want to achieve, but on who you wish to become.', src: AH },
+    { vi: 'Môi trường là bàn tay vô hình định hình hành vi của con người.', en: 'Environment is the invisible hand that shapes human behavior.', src: AH },
+    { vi: 'Người chuyên nghiệp bám theo lịch. Người nghiệp dư để cuộc sống cản đường.', en: 'Professionals stick to the schedule; amateurs let life get in the way.', src: AH },
+    { vi: 'Mối đe dọa lớn nhất với thành công không phải thất bại mà là sự nhàm chán.', en: 'The greatest threat to success is not failure but boredom.', src: AH },
+    { vi: 'Điều được thưởng sẽ được lặp lại. Điều bị phạt sẽ bị tránh né.', en: 'What is rewarded is repeated. What is punished is avoided.', src: AH },
+    { vi: 'Thời gian khuếch đại khoảng cách giữa thành công và thất bại.', en: 'Time magnifies the margin between success and failure.', src: AH },
+    { vi: 'Mục đích của mục tiêu là thắng một ván. Mục đích của hệ thống là được chơi tiếp mãi.', en: 'The purpose of setting goals is to win the game. The purpose of building systems is to continue playing the game.', src: AH },
+    { lesson: 'Đừng bao giờ bỏ lỡ hai lần', vi: 'Lỡ một ngày là chuyện bình thường. Điều quan trọng là quay lại ngay hôm sau, đừng để lỡ hai ngày liền.', en: 'Never miss twice.', src: AH },
+    { lesson: 'Quy tắc 2 phút', vi: 'Khi bắt đầu một thói quen mới, hãy làm nó trong chưa tới 2 phút. Đọc một trang sách, mang giày chạy vào.', en: 'When you start a new habit, it should take less than two minutes to do.', src: AH },
+    { lesson: '4 quy luật xây thói quen', vi: 'Làm cho nó rõ ràng. Làm cho nó hấp dẫn. Làm cho nó dễ dàng. Làm cho nó thỏa mãn.', en: 'Make it obvious. Make it attractive. Make it easy. Make it satisfying.', src: AH },
+    { lesson: '4 quy luật bỏ thói quen xấu', vi: 'Làm cho nó vô hình. Làm cho nó kém hấp dẫn. Làm cho nó khó khăn. Làm cho nó không thỏa mãn.', en: 'Make it invisible. Make it unattractive. Make it difficult. Make it unsatisfying.', src: AH },
+    { lesson: 'Xếp chồng thói quen', vi: 'Gắn thói quen mới vào một việc bạn đã làm mỗi ngày: “Sau khi [việc đang làm], tôi sẽ [thói quen mới].”', en: 'After [CURRENT HABIT], I will [NEW HABIT].', src: AH },
+    { lesson: 'Ý định thực hiện', vi: 'Viết rõ khi nào và ở đâu: “Tôi sẽ [hành động] lúc [giờ] tại [địa điểm].”', en: 'I will [BEHAVIOR] at [TIME] in [LOCATION].', src: AH },
+    { vi: 'Chúng ta là những gì ta lặp đi lặp lại. Vì thế, sự xuất sắc không phải một hành động, mà là một thói quen.', en: 'We are what we repeatedly do. Excellence, then, is not an act, but a habit.', src: 'Will Durant, The Story of Philosophy (diễn giải ý của Aristotle)' },
+    { vi: 'Hành trình ngàn dặm bắt đầu từ một bước chân.', en: 'A journey of a thousand miles begins with a single step.', src: 'Lão Tử, Đạo Đức Kinh' },
+    { vi: 'Không có việc gì khó, chỉ sợ lòng không bền. Đào núi và lấp biển, quyết chí ắt làm nên.', src: 'Hồ Chí Minh' },
+    { vi: 'Có công mài sắt, có ngày nên kim.', src: 'Tục ngữ Việt Nam' },
+    { vi: 'Nước chảy đá mòn.', src: 'Tục ngữ Việt Nam' },
+    { vi: 'Kiến tha lâu cũng đầy tổ.', src: 'Tục ngữ Việt Nam' },
+  ];
+  const QUOTE_GAP_MS = 10 * 60 * 1000; // quay lại app sau ít nhất 10 phút thì hiện câu mới
+  let hiddenAt = null, quoteIdx = -1;
+  function pickQuote() {
+    let last = -1;
+    try { last = Number(localStorage.getItem('thoiquen.lastQuote')); } catch (e) { /* bỏ qua */ }
+    let i;
+    do { i = Math.floor(Math.random() * QUOTES.length); } while (QUOTES.length > 1 && (i === last || i === quoteIdx));
+    quoteIdx = i;
+    try { localStorage.setItem('thoiquen.lastQuote', String(i)); } catch (e) { /* bỏ qua */ }
+    return QUOTES[i];
+  }
+  function quoteHtml(q) {
+    const label = q.lesson ? '📘 Bài học từ Atomic Habits · ' + q.lesson : (q.src === AH ? '📘 Atomic Habits' : '✨ Câu nói truyền động lực');
+    return `<div class="qcard" role="dialog" aria-modal="true" aria-label="Câu truyền động lực">
+      <div class="qlabel">${esc(label)}</div>
+      <p class="qvi">${esc(q.vi)}</p>
+      ${q.en ? `<p class="qen">“${esc(q.en)}”</p>` : ''}
+      <div class="qsrc">— ${esc(q.src)}</div>
+      <div class="qbtns"><button type="button" class="btn" data-act="quote-next">Câu khác</button>
+      <button type="button" class="btn primary" data-act="quote-close">Bắt đầu thôi</button></div>
+    </div>`;
+  }
+  function showQuote() {
+    const root = $('#quote-root');
+    root.innerHTML = `<div class="qback" data-act="quote-close"></div>` + quoteHtml(pickQuote());
+    root.classList.add('show');
+  }
+  function closeQuote() { const root = $('#quote-root'); root.classList.remove('show'); root.innerHTML = ''; }
 
   /* ================= Khởi động ================= */
   initDrag();
   render();
   maybeEvening();
+  showQuote();
   setInterval(maybeEvening, 30000);
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -1074,6 +1163,6 @@
   // Dùng cho kiểm thử tự động
   window.__app = {
     get data() { return data; }, ui, currentStreak, longestStreak, challengeInfo, allTimeStats, moveNote, notesIn,
-    toggleHabit, importText, backupJson, normalize, today, addDays, render,
+    toggleHabit, importText, QUOTES, BACKFILL_FROM, minStart, backupJson, normalize, today, addDays, render,
   };
 })();
