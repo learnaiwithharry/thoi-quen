@@ -2,10 +2,12 @@
 'use strict';
 (function () {
   const KEY = 'thoiquen.v1';
-  const APP_VERSION = '1.1.0';
+  const APP_VERSION = '1.2.0';
   // NHẬP LẠI DỮ LIỆU CŨ: cho chọn ngày bắt đầu thói quen và đánh dấu bù từ ngày này đến hôm nay.
   // Khi nhập xong, đổi thành null để khóa: thói quen mới chỉ bắt đầu từ hôm nay.
-  const BACKFILL_FROM = '2026-11-01';
+  const BACKFILL_FROM = null; // đã khóa ngày 18/12/2026 sau khi nhập xong dữ liệu cũ
+  const STATS_FROM = '2026-11-01'; // Thống kê và lưới tháng bắt đầu từ ngày này
+  const EDIT_DAYS = 3; // chỉ đánh dấu/bỏ đánh dấu được hôm nay và 2 ngày trước
   const LONG_PRESS_MS = 320;
   const CHALLENGE_LEN = 100;
   const MILESTONES = [3, 7, 14, 21, 30, 50, 66, 100, 150, 200, 365, 500, 1000];
@@ -38,6 +40,7 @@
     flame: '<svg viewBox="0 0 24 24"><path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.2 1.2-3.6 2.4-4.6.2 1.4.9 2.4 1.9 2.8C11 9 11 6 12 3z"/></svg>',
     grid: '<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>',
     moon: '<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>',
+    chart: '<svg viewBox="0 0 24 24"><path d="M4 20h16M7 16v-5M12 16V6M17 16v-8"/></svg>',
     gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>',
     cTasks: '<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M8 12.5l3 3 5-6"/></svg>',
     cChoices: '<svg viewBox="0 0 24 24"><path d="M12 21v-8M12 13L6.5 6.5M12 13l5.5-6.5M6 6v4.5M6 6h4.5M18 6v4.5M18 6h-4.5"/></svg>',
@@ -186,7 +189,7 @@
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
   /* ================= Trạng thái giao diện ================= */
-  const ui = { tab: 'habits', hview: 'week', weekOffset: 0, monthOffset: 0, expanded: null, renderedDay: today() };
+  const ui = { tab: 'habits', openHabit: null, expanded: null, renderedDay: today() };
   let sheetCtx = null;
 
   const $ = s => document.querySelector(s);
@@ -218,6 +221,7 @@
   function renderTabs() {
     const tabs = [
       ['habits', 'flame', 'Thói quen'],
+      ['stats', 'chart', 'Thống kê'],
       ['notes', 'grid', 'Ghi chép'],
       ['evening', 'moon', 'Cuối ngày'],
       ['settings', 'gear', 'Cài đặt'],
@@ -228,8 +232,9 @@
   }
   function render() {
     ui.renderedDay = today();
-    view.classList.toggle('fixed', ui.tab === 'notes');
+    view.classList.toggle('fixed', ui.tab === 'notes' || ui.tab === 'stats');
     if (ui.tab === 'habits') renderHabits();
+    else if (ui.tab === 'stats') renderStats();
     else if (ui.tab === 'notes') renderNotes();
     else if (ui.tab === 'evening') renderEvening();
     else renderSettings();
@@ -249,6 +254,13 @@
     return diffDays(last.slice(0, 10), today()) >= 30;
   }
 
+  // Ngày tính được đánh dấu: hôm nay và (EDIT_DAYS - 1) ngày trước đó, không trước ngày bắt đầu thói quen.
+  function editFrom(t) { return addDays(t || today(), -(EDIT_DAYS - 1)); }
+  function canEdit(h, d, t) {
+    t = t || today();
+    return isYmd(d) && d <= t && d >= editFrom(t) && d >= h.createdAt;
+  }
+
   function renderHabits() {
     const t = today();
     const hs = sortedHabits();
@@ -261,7 +273,6 @@
     const planned = data.notes.filter(n => !n.done && n.forDate && n.forDate <= t).length;
     if (planned) html += `<button class="banner" type="button" data-act="goto-notes">📋 Có ${planned} việc đã lên kế hoạch cho hôm nay</button>`;
     if (eveningDue()) html += `<button class="banner" type="button" data-act="tab" data-tab="evening">🌙 Đã ${data.settings.remindHour}:00. Ghi lại hôm nay và lên kế hoạch ngày mai</button>`;
-    if (BACKFILL_FROM && minStart() < t) html += `<div class="banner soft">🗂️ Đang mở chế độ nhập dữ liệu cũ: chọn ngày bắt đầu từ ${dm(minStart())}/${parseYmd(minStart()).getFullYear()} (chạm tên thói quen) rồi đánh dấu bù trong xem Tuần hoặc Tháng.</div>`;
     if (backupDue()) html += `<button class="banner soft" type="button" data-act="tab" data-tab="settings">💾 Đã lâu chưa sao lưu. Chạm để lưu một file dự phòng.</button>`;
 
     if (!hs.length) {
@@ -272,135 +283,100 @@
       view.innerHTML = html;
       return;
     }
-
-    html += `<div class="seg hview">${[['week', 'Tuần'], ['month', 'Tháng'], ['all', 'Tổng'], ['c100', '100 ngày']].map(([v, l]) =>
-      `<button type="button" data-act="hview" data-v="${v}" class="${ui.hview === v ? 'on' : ''}">${l}</button>`).join('')}</div>`;
-
-    if (ui.hview === 'week') {
-      const ws = addDays(weekStart(t), ui.weekOffset * 7);
-      const label = ui.weekOffset === 0 ? 'Tuần này' : ui.weekOffset === -1 ? 'Tuần trước' : `${dm(ws)} – ${dm(addDays(ws, 6))}`;
-      html += navRow(label, 'week', ui.weekOffset);
-    } else if (ui.hview === 'month') {
-      const m = monthOf(ui.monthOffset);
-      html += navRow(`Tháng ${m.month + 1}/${m.year}`, 'month', ui.monthOffset);
-    }
-
-    const build = hs.filter(h => h.type === 'build');
-    const quit = hs.filter(h => h.type === 'quit');
-    if (build.length) html += `<div class="section-title">🌱 Xây thói quen mới</div>` + build.map(habitCard).join('');
-    if (quit.length) html += `<div class="section-title">🚫 Bỏ thói quen cũ</div>` + quit.map(habitCard).join('');
-    html += `<p class="hint" style="text-align:center;margin-top:14px">Chạm tên thói quen để sửa. Chạm vào ô ngày để đánh dấu bù ngày trước.</p>`;
+    html += `<div id="hlist">${hs.map(habitCard).join('')}</div>`;
+    html += `<p class="hint" style="text-align:center;margin-top:14px">Chạm vào thói quen để xem chi tiết. Giữ rồi kéo để sắp xếp.<br>Đánh dấu bù được trong ${EDIT_DAYS} ngày gần nhất (từ ${dm(editFrom(t))}).</p>`;
     view.innerHTML = html;
-  }
-
-  function navRow(label, kind, offset) {
-    return `<div class="navrow"><button type="button" data-act="nav" data-kind="${kind}" data-dir="-1" aria-label="Trước">${ICONS.chevL}</button>
-      <b>${label}</b>
-      <button type="button" data-act="nav" data-kind="${kind}" data-dir="1" aria-label="Sau" ${offset >= 0 ? 'disabled' : ''}>${ICONS.chevR}</button></div>`;
-  }
-  function monthOf(offset) {
-    const now = new Date();
-    const d = new Date(now.getFullYear(), now.getMonth() + offset, 1);
-    return { year: d.getFullYear(), month: d.getMonth() };
-  }
-
-  function streakLine(h, t) {
-    const s = currentStreak(h.log, t);
-    const icon = h.type === 'quit' ? '🛡️' : '🔥';
-    if (s === 0) return `<span class="streak">${h.type === 'quit' ? 'Bắt đầu giữ từ hôm nay' : 'Chưa có chuỗi, bắt đầu hôm nay'}</span>`;
-    const keep = !h.log[t] ? ' · đánh dấu hôm nay để giữ chuỗi' : '';
-    return `<span class="streak ${s >= 3 ? 'hot' : ''}">${icon} <strong>${s}</strong> ngày liên tiếp${keep}</span>`;
   }
 
   function habitCard(h) {
     const t = today();
     const done = !!h.log[t];
-    let body = '';
-    if (ui.hview === 'week') body = weekBody(h, t);
-    else if (ui.hview === 'month') body = monthBody(h, t);
-    else if (ui.hview === 'all') body = allBody(h, t);
-    else body = c100Body(h, t);
-    return `<article class="habit ${h.type}" data-id="${h.id}">
+    const s = allTimeStats(h, t);
+    const open = ui.openHabit === h.id;
+    const icon = h.type === 'quit' ? '🛡️' : '🔥';
+    return `<article class="habit ${h.type} ${open ? 'open' : ''}" data-id="${h.id}">
       <div class="hrow">
-        <button class="hname" type="button" data-act="edit-habit" data-id="${h.id}">
+        <button class="hname" type="button" data-act="open-habit" data-id="${h.id}" aria-expanded="${open}">
           <span class="emoji">${esc(h.emoji)}</span>
-          <span class="hn"><b>${esc(h.name)}</b>${streakLine(h, t)}</span>
+          <span class="hn"><b>${esc(h.name)}</b>
+            <span class="hstats">
+              <span class="${s.current >= 3 ? 'hot' : ''}">${icon} <strong>${s.current}</strong> hiện tại</span>
+              <span>🏆 <strong>${s.longest}</strong> dài nhất</span>
+              <span><strong>${s.rate}%</strong></span>
+            </span>
+          </span>
         </button>
         <button class="check ${done ? 'on' : ''}" type="button" data-act="toggle" data-id="${h.id}" data-date="${t}"
           aria-label="${done ? 'Bỏ đánh dấu hôm nay' : 'Đánh dấu hôm nay'}">${ICONS.tick}</button>
       </div>
-      <div class="hbody">${body}</div>
+      ${open ? `<div class="hbody">${detailBody(h, t)}</div>` : ''}
     </article>`;
   }
 
-  function dayBtn(h, d, t, cls, inner) {
-    const on = !!h.log[d];
-    const fut = d > t || (d < h.createdAt && !on); // tương lai hoặc trước ngày bắt đầu: khóa
-    return `<button type="button" class="${cls} ${on ? 'on' : ''} ${d === t ? 'today' : ''} ${fut ? 'future' : ''}"
-      data-act="toggle" data-id="${h.id}" data-date="${d}" ${fut ? 'disabled' : ''} aria-label="${dm(d)}${on ? ' đã đánh dấu' : ''}">${inner}</button>`;
-  }
-  function weekBody(h, t) {
-    const ws = addDays(weekStart(t), ui.weekOffset * 7);
-    let cells = '', n = 0;
-    for (let i = 0; i < 7; i++) {
-      const d = addDays(ws, i);
-      if (h.log[d]) n++;
-      cells += dayBtn(h, d, t, 'day', `<span>${WD_SHORT[i]}</span><b>${parseYmd(d).getDate()}</b>`);
-    }
-    return `<div class="week">${cells}</div><div class="sumline"><span>${n}/7 ngày trong tuần</span><span>${h.type === 'quit' ? 'Bỏ' : 'Xây'}</span></div>`;
-  }
-  function monthBody(h, t) {
-    const { year, month } = monthOf(ui.monthOffset);
-    const first = new Date(year, month, 1);
-    const days = new Date(year, month + 1, 0).getDate();
-    const lead = (first.getDay() + 6) % 7;
-    let cells = WD_SHORT.map(w => `<div class="wd">${w}</div>`).join('');
-    for (let i = 0; i < lead; i++) cells += '<div class="mday blank"></div>';
-    let n = 0, counted = 0;
-    for (let day = 1; day <= days; day++) {
-      const d = ymd(new Date(year, month, day));
-      if (h.log[d]) n++;
-      if (d <= t && d >= habitStart(h)) counted++;
-      cells += dayBtn(h, d, t, 'mday', String(day));
-    }
-    const pct = counted ? Math.round((n / counted) * 100) : 0;
-    return `<div class="month">${cells}</div><div class="sumline"><span>${n}/${counted} ngày (tính từ ngày bắt đầu)</span><span>${pct}%</span></div>`;
-  }
-  function allBody(h, t) {
+  function detailBody(h, t) {
     const s = allTimeStats(h, t);
-    const weeks = 18;
-    const start = addDays(weekStart(t), -(weeks - 1) * 7);
-    let heat = '';
-    for (let i = 0; i < weeks * 7; i++) {
-      const d = addDays(start, i);
-      heat += `<i class="${h.log[d] ? 'on' : ''} ${d > t ? 'future' : ''} ${d === t ? 'today' : ''}" title="${dm(d)}"></i>`;
-    }
+    const c = challengeInfo(h, t);
     return `<div class="stats">
         <div class="stat"><b>${s.current}</b><span>Chuỗi hiện tại</span></div>
         <div class="stat"><b>${s.longest}</b><span>Chuỗi dài nhất</span></div>
         <div class="stat"><b>${s.total}</b><span>Tổng số ngày</span></div>
-        <div class="stat"><b>${s.rate}%</b><span>Tỉ lệ từ ${dm(s.start)}</span></div>
+        <div class="stat"><b>${s.rate}%</b><span>Tỉ lệ</span></div>
       </div>
-      <div class="heat" aria-label="18 tuần gần nhất">${heat}</div>
-      <div class="sumline"><span>18 tuần gần nhất</span><span>Bắt đầu ${dm(s.start)}/${parseYmd(s.start).getFullYear()}</span></div>`;
+      <div class="sumline"><span>${h.type === 'quit' ? 'Bỏ thói quen' : 'Xây thói quen'} · bắt đầu ${dm(s.start)}/${parseYmd(s.start).getFullYear()}</span><span>Sửa được từ ${dm(editFrom(t))}</span></div>
+      <div class="months">${monthBlocks(h, t)}</div>
+      ${c ? `<div class="c100box">${c100Body(h, t)}</div>` : ''}
+      <div class="rowbtns">
+        <button class="btn small" type="button" data-act="edit-habit" data-id="${h.id}">✏️ Sửa thói quen</button>
+        ${c ? '' : `<button class="btn small" type="button" data-act="start-challenge" data-id="${h.id}">🏁 Thử thách 100 ngày</button>`}
+      </div>`;
   }
+
+  // Các khối tháng từ STATS_FROM đến tháng hiện tại; tuần bắt đầu từ thứ Hai.
+  function monthBlocks(h, t) {
+    const f = parseYmd(STATS_FROM), end = parseYmd(t);
+    let y = f.getFullYear(), m = f.getMonth(), out = '';
+    while (y < end.getFullYear() || (y === end.getFullYear() && m <= end.getMonth())) {
+      out += monthBlock(h, y, m, t);
+      if (++m > 11) { m = 0; y++; }
+    }
+    return out;
+  }
+  function monthBlock(h, y, m, t) {
+    const days = new Date(y, m + 1, 0).getDate();
+    const lead = (new Date(y, m, 1).getDay() + 6) % 7;
+    let cells = WD_SHORT.map(w => `<i class="wd">${w}</i>`).join('');
+    for (let i = 0; i < lead; i++) cells += '<i class="blank"></i>';
+    let n = 0, counted = 0;
+    for (let day = 1; day <= days; day++) {
+      const d = ymd(new Date(y, m, day));
+      const on = !!h.log[d];
+      const off = d > t || d < h.createdAt || d < STATS_FROM;
+      if (on) n++;
+      if (!off) counted++;
+      const cls = `cell ${on ? 'on' : ''} ${off ? 'off' : ''} ${d === t ? 'today' : ''}`;
+      cells += canEdit(h, d, t)
+        ? `<button type="button" class="${cls} edit" data-act="toggle" data-id="${h.id}" data-date="${d}" aria-label="${dm(d)}${on ? ' đã đánh dấu' : ''}">${day}</button>`
+        : `<span class="${cls}">${day}</span>`;
+    }
+    const pct = counted ? Math.round((n / counted) * 100) : 0;
+    return `<section class="mblock"><div class="mhead"><b>Tháng ${m + 1}/${y}</b><span>${n}/${counted} ngày · ${pct}%</span></div><div class="mgrid">${cells}</div></section>`;
+  }
+
   function c100Body(h, t) {
     const c = challengeInfo(h, t);
-    if (!c) {
-      return `<div class="rowbtns"><button class="btn small block" type="button" data-act="start-challenge" data-id="${h.id}">🏁 Bắt đầu thử thách 100 ngày từ hôm nay</button></div>`;
-    }
+    if (!c) return '';
     let cells = '';
     for (let i = 0; i < c.len; i++) {
       const d = addDays(c.start, i);
       const on = !!h.log[d];
-      const fut = d > t;
+      const ok = canEdit(h, d, t);
       const miss = !on && d < t;
-      cells += `<button type="button" class="${on ? 'on' : ''} ${miss ? 'miss' : ''} ${d === t ? 'today' : ''} ${fut ? 'future' : ''}"
-        data-act="toggle" data-id="${h.id}" data-date="${d}" ${fut ? 'disabled' : ''} aria-label="Ngày ${i + 1}, ${dm(d)}">${i + 1}</button>`;
+      cells += `<button type="button" class="${on ? 'on' : ''} ${miss ? 'miss' : ''} ${d === t ? 'today' : ''} ${d > t ? 'future' : ''} ${ok ? 'edit' : ''}"
+        data-act="toggle" data-id="${h.id}" data-date="${d}" ${ok ? '' : 'disabled'} aria-label="Ngày ${i + 1}, ${dm(d)}">${i + 1}</button>`;
     }
     const head = c.finished
-      ? `<span>🏆 Đã kết thúc thử thách</span><b>${c.done}/${c.len}</b>`
-      : `<span>Ngày <b>${c.dayNum}</b>/${c.len} · bắt đầu ${dm(c.start)}</span><b>${c.done} ✓</b>`;
+      ? `<span>🏆 Thử thách 100 ngày đã kết thúc</span><b>${c.done}/${c.len}</b>`
+      : `<span>Thử thách: ngày <b>${c.dayNum}</b>/${c.len} · từ ${dm(c.start)}</span><b>${c.done} ✓</b>`;
     return `<div class="c100head">${head}</div>
       <div class="bar"><i style="width:${c.pct}%"></i></div>
       <div class="grid100">${cells}</div>
@@ -413,8 +389,8 @@
 
   function toggleHabit(id, d) {
     const h = data.habits.find(x => x.id === id);
-    if (!h || !isYmd(d) || d > today()) return;
-    if (!h.log[d] && d < h.createdAt) return;
+    if (!h || !isYmd(d)) return false;
+    if (!canEdit(h, d)) { toast(`Chỉ đánh dấu được trong ${EDIT_DAYS} ngày gần nhất`); return false; }
     if (h.log[d]) delete h.log[d];
     else {
       h.log[d] = true;
@@ -425,6 +401,49 @@
     }
     save();
     render();
+    return true;
+  }
+
+  function moveHabit(id, beforeId) {
+    const h = data.habits.find(x => x.id === id);
+    if (!h) return;
+    const list = sortedHabits().filter(x => x.id !== id);
+    let idx = beforeId ? list.findIndex(x => x.id === beforeId) : -1;
+    if (idx < 0) idx = list.length;
+    list.splice(idx, 0, h);
+    list.forEach((x, i) => { x.order = i; });
+    save();
+  }
+
+  /* ================= Màn hình Thống kê (chỉ xem) ================= */
+  function renderStats() {
+    const t = today();
+    const hs = sortedHabits();
+    setHeader('Thống kê', `Từ ${dm(STATS_FROM)}/${parseYmd(STATS_FROM).getFullYear()} · chỉ xem, tự cập nhật`, '');
+    if (!hs.length) { view.innerHTML = '<p class="hint" style="text-align:center;margin-top:30px">Chưa có thói quen nào.</p>'; return; }
+    const head = `<tr><th class="corner">Ngày</th>${hs.map(h => `<th class="${h.type}"><span class="te">${esc(h.emoji)}</span><span class="tn">${esc(h.name)}</span></th>`).join('')}</tr>`;
+    let rows = '';
+    for (let d = STATS_FROM; d <= t; d = addDays(d, 1)) {
+      const dt = parseYmd(d);
+      if (d === STATS_FROM || dt.getDate() === 1) {
+        const y = dt.getFullYear(), m = dt.getMonth();
+        const mEnd = ymd(new Date(y, m + 1, 0));
+        const last = mEnd < t ? mEnd : t;
+        rows += `<tr class="mrow"><th>Tháng ${m + 1}/${y}</th>${hs.map(h => {
+          const from = d > h.createdAt ? d : h.createdAt;
+          const total = from <= last ? diffDays(from, last) + 1 : 0;
+          return `<td>${total ? countIn(h.log, from, last) + '/' + total : '–'}</td>`;
+        }).join('')}</tr>`;
+      }
+      const wd = (dt.getDay() + 6) % 7;
+      rows += `<tr class="${wd === 0 ? 'wk' : ''} ${d === t ? 'today' : ''}"><th>${WD_SHORT[wd]} ${dm(d)}</th>${hs.map(h => {
+        if (d < h.createdAt) return '<td class="na">–</td>';
+        return h.log[d] ? `<td class="on ${h.type}"><i>✓</i></td>` : '<td class="no"><i></i></td>';
+      }).join('')}</tr>`;
+    }
+    view.innerHTML = `<div class="tblwrap" id="tblwrap"><table class="stbl"><thead>${head}</thead><tbody>${rows}</tbody></table></div>`;
+    const w = $('#tblwrap');
+    w.scrollTop = w.scrollHeight; // mở ở ngày gần nhất
   }
 
   /* ================= Bảng thêm/sửa thói quen ================= */
@@ -496,7 +515,7 @@
         id: uid(), name, emoji: sheetCtx.emoji, type: sheetCtx.type, createdAt: start || today(), log: {},
         challenge: wantC ? { start: cStart, length: CHALLENGE_LEN } : null, order: maxOrder + 1,
       });
-      if (wantC) ui.hview = 'c100';
+      if (wantC) ui.openHabit = data.habits[data.habits.length - 1].id;
     }
     save(); closeSheet(); render();
     toast('Đã lưu');
@@ -640,9 +659,16 @@
 
   /* ================= Kéo thả thẻ (giữ rồi kéo) ================= */
   const D = { s: null, suppressUntil: 0, lastTouch: 0 };
+  function dragCard(target) {
+    const note = target.closest('.note');
+    if (note) return target.closest('.nchk') || note.classList.contains('ghost') ? null : note;
+    const habit = target.closest('#hlist > .habit');
+    if (habit && !target.closest('.hbody')) return habit;
+    return null;
+  }
   function dragStart(card, x, y, isMouse) {
     if (D.s) return;
-    D.s = { card, id: card.dataset.id, x0: x, y0: y, x, y, isMouse, active: false, target: null };
+    D.s = { card, id: card.dataset.id, mode: card.classList.contains('habit') ? 'habit' : 'note', x0: x, y0: y, x, y, isMouse, active: false, target: null };
     if (!isMouse) D.s.timer = setTimeout(activateDrag, LONG_PRESS_MS);
   }
   function activateDrag() {
@@ -658,7 +684,7 @@
     document.body.appendChild(g);
     s.ghost = g;
     const ph = document.createElement('div');
-    ph.className = 'ph';
+    ph.className = s.mode === 'habit' ? 'ph ph-habit' : 'ph';
     ph.style.height = r.height + 'px';
     s.card.after(ph);
     s.ph = ph;
@@ -689,6 +715,18 @@
   function updateTarget() {
     const s = D.s;
     if (!s || !s.active) return;
+    if (s.mode === 'habit') {
+      const list = $('#hlist');
+      if (!list) return;
+      let before = null;
+      for (const c of list.querySelectorAll(':scope > .habit:not(.drag-src)')) {
+        const r = c.getBoundingClientRect();
+        if (s.y < r.top + r.height / 2) { before = c; break; }
+      }
+      if (before) { if (s.ph.nextElementSibling !== before) list.insertBefore(s.ph, before); }
+      else if (s.ph !== list.lastElementChild) list.appendChild(s.ph);
+      return;
+    }
     const el = document.elementFromPoint(s.x, s.y);
     const quad = el && el.closest ? el.closest('.quad') : null;
     document.querySelectorAll('.quad.over').forEach(q => { if (q !== quad) q.classList.remove('over'); });
@@ -711,6 +749,13 @@
   function autoScroll() {
     const s = D.s;
     if (!s || !s.active) return;
+    if (s.mode === 'habit') {
+      const r = view.getBoundingClientRect();
+      if (s.y < r.top + 50 && view.scrollTop > 0) { view.scrollTop -= 8; updateTarget(); }
+      else if (s.y > r.bottom - 50 && view.scrollTop + view.clientHeight < view.scrollHeight) { view.scrollTop += 8; updateTarget(); }
+      requestAnimationFrame(autoScroll);
+      return;
+    }
     const q = s.target;
     if (q && !q.classList.contains('mini')) {
       const list = q.querySelector('.qlist');
@@ -741,6 +786,17 @@
     const s = D.s;
     if (!s) return;
     if (!s.active) { cleanupDrag(); return; }
+    if (s.mode === 'habit') {
+      let n = s.ph.nextElementSibling;
+      while (n && !(n.classList.contains('habit') && !n.classList.contains('drag-src'))) n = n.nextElementSibling;
+      const beforeId = n ? n.dataset.id : null;
+      const hid = s.id;
+      cleanupDrag();
+      D.suppressUntil = performance.now() + 450;
+      moveHabit(hid, beforeId);
+      render();
+      return;
+    }
     let cat = null, beforeId = null;
     if (s.target) {
       cat = s.target.dataset.cat;
@@ -763,8 +819,8 @@
     view.addEventListener('touchstart', e => {
       D.lastTouch = performance.now();
       if (e.touches.length > 1) { if (D.s) cancelDrag(); return; }
-      const card = e.target.closest('.note');
-      if (!card || e.target.closest('.nchk') || card.classList.contains('ghost')) return;
+      const card = dragCard(e.target);
+      if (!card) return;
       const t = e.touches[0];
       dragStart(card, t.clientX, t.clientY, false);
     }, { passive: true });
@@ -782,13 +838,13 @@
     document.addEventListener('touchcancel', () => { if (D.s) cancelDrag(); });
     view.addEventListener('mousedown', e => {
       if (e.button !== 0 || performance.now() - D.lastTouch < 800) return;
-      const card = e.target.closest('.note');
-      if (!card || e.target.closest('.nchk')) return;
+      const card = dragCard(e.target);
+      if (!card) return;
       dragStart(card, e.clientX, e.clientY, true);
     });
     document.addEventListener('mousemove', e => { if (D.s && D.s.isMouse) dragMove(e.clientX, e.clientY, e); });
     document.addEventListener('mouseup', () => { if (D.s && D.s.isMouse) dragEnd(); });
-    view.addEventListener('contextmenu', e => { if (e.target.closest('.note')) e.preventDefault(); });
+    view.addEventListener('contextmenu', e => { if (e.target.closest('.note, .habit')) e.preventDefault(); });
   }
 
   /* ================= Màn hình Cuối ngày ================= */
@@ -976,16 +1032,13 @@
       case 'suggest': openHabitSheet(null, SUGGEST[Number(el.dataset.i)]); break;
       case 'edit-habit': openHabitSheet(data.habits.find(h => h.id === id)); break;
       case 'toggle': toggleHabit(id, el.dataset.date); break;
-      case 'hview': ui.hview = el.dataset.v; render(); break;
-      case 'nav':
-        if (el.dataset.kind === 'week') ui.weekOffset = Math.min(0, ui.weekOffset + Number(el.dataset.dir));
-        else ui.monthOffset = Math.min(0, ui.monthOffset + Number(el.dataset.dir));
-        render(); break;
+      case 'open-habit': ui.openHabit = ui.openHabit === id ? null : id; render(); break;
       case 'start-challenge': case 'restart-challenge': {
         const h = data.habits.find(x => x.id === id);
         if (!h) break;
         if (act === 'restart-challenge' && h.challenge && !challengeInfo(h).finished && !confirm('Bắt đầu lại thử thách từ hôm nay? Các ngày đã đánh dấu vẫn được giữ trong lịch sử.')) break;
         h.challenge = { start: today(), length: CHALLENGE_LEN };
+        ui.openHabit = h.id;
         save(); render(); toast('🏁 Bắt đầu thử thách 100 ngày. Ngày 1!');
         break;
       }
@@ -1163,6 +1216,6 @@
   // Dùng cho kiểm thử tự động
   window.__app = {
     get data() { return data; }, ui, currentStreak, longestStreak, challengeInfo, allTimeStats, moveNote, notesIn,
-    toggleHabit, importText, QUOTES, BACKFILL_FROM, minStart, backupJson, normalize, today, addDays, render,
+    toggleHabit, moveHabit, canEdit, sortedHabits, EDIT_DAYS, STATS_FROM, importText, QUOTES, BACKFILL_FROM, minStart, backupJson, normalize, today, addDays, render,
   };
 })();
