@@ -2,11 +2,14 @@
 'use strict';
 (function () {
   const KEY = 'thoiquen.v1';
-  const APP_VERSION = '1.3.0';
+  const APP_VERSION = '1.4.0';
   // NHẬP LẠI DỮ LIỆU CŨ: cho chọn ngày bắt đầu thói quen và đánh dấu bù từ ngày này đến hôm nay.
   // Khi nhập xong, đổi thành null để khóa: thói quen mới chỉ bắt đầu từ hôm nay.
   const BACKFILL_FROM = null; // đã khóa ngày 18/12/2026 sau khi nhập xong dữ liệu cũ
   const STATS_FROM = '2026-11-01'; // Thống kê và lưới tháng bắt đầu từ ngày này
+  const READ_GOAL = 20; // số trang mỗi ngày để tính là đạt (ô lên màu xanh)
+  const POMO_WORK = 25 * 60, POMO_BREAK = 5 * 60; // giây
+  const BAR_TABS = ['home', 'habits', 'reading', 'pomodoro', 'notes']; // 5 nút ở thanh dưới
   const EDIT_DAYS = 3; // chỉ đánh dấu/bỏ đánh dấu được hôm nay và 2 ngày trước
   const LONG_PRESS_MS = 320;
   const CHALLENGE_LEN = 100;
@@ -40,6 +43,11 @@
     flame: '<svg viewBox="0 0 24 24"><path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.2 1.2-3.6 2.4-4.6.2 1.4.9 2.4 1.9 2.8C11 9 11 6 12 3z"/></svg>',
     grid: '<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>',
     moon: '<svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>',
+    house: '<svg viewBox="0 0 24 24"><path d="M3.5 11L12 4l8.5 7M6 9.5V20h4.5v-5.5h3V20H18V9.5"/></svg>',
+    book: '<svg viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.5 3.5 5v13.5C7 18 10 18.5 12 20c2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5zM12 6.5V20"/></svg>',
+    timer: '<svg viewBox="0 0 24 24"><circle cx="12" cy="13.5" r="7"/><path d="M12 13.5V9.5M9.5 3h5M18.5 6.5l1.5-1.5"/></svg>',
+    play: '<svg viewBox="0 0 24 24" class="solid"><path d="M8 5.5v13l11-6.5z"/></svg>',
+    pause: '<svg viewBox="0 0 24 24" class="solid"><rect x="6.5" y="5" width="4" height="14" rx="1"/><rect x="13.5" y="5" width="4" height="14" rx="1"/></svg>',
     chart: '<svg viewBox="0 0 24 24"><path d="M4 20h16M7 16v-5M12 16V6M17 16v-8"/></svg>',
     gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>',
     cTasks: '<svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M8 12.5l3 3 5-6"/></svg>',
@@ -128,7 +136,7 @@
   function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
   function blank() {
     return {
-      version: 1, habits: [], notes: [], journal: {}, evening: {},
+      version: 1, habits: [], notes: [], journal: {}, evening: {}, reading: {}, pomodoro: {},
       settings: { remindHour: 21, hideDone: false, lastBackup: null, lastAuto: null },
     };
   }
@@ -170,6 +178,12 @@
     out.settings.hideDone = !!s.hideDone;
     out.settings.lastBackup = typeof s.lastBackup === 'string' ? s.lastBackup : null;
     out.settings.lastAuto = isYmd(s.lastAuto) ? s.lastAuto : null;
+    for (const f of ['reading', 'pomodoro']) {
+      if (d[f] && typeof d[f] === 'object') for (const k in d[f]) {
+        const v = Math.round(Number(d[f][k]));
+        if (isYmd(k) && Number.isFinite(v) && v >= 0 && v <= 5000) out[f][k] = v;
+      }
+    }
     return out;
   }
   function load() {
@@ -189,7 +203,7 @@
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
   /* ================= Trạng thái giao diện ================= */
-  const ui = { tab: 'habits', openHabit: null, expanded: null, renderedDay: today() };
+  const ui = { tab: 'home', openHabit: null, expanded: null, renderedDay: today() };
   let sheetCtx = null;
 
   const $ = s => document.querySelector(s);
@@ -220,25 +234,279 @@
   }
   function renderTabs() {
     const tabs = [
+      ['home', 'house', 'Trang chủ'],
       ['habits', 'flame', 'Thói quen'],
-      ['stats', 'chart', 'Thống kê'],
+      ['reading', 'book', 'Đọc sách'],
+      ['pomodoro', 'timer', 'Pomodoro'],
       ['notes', 'grid', 'Ghi chép'],
-      ['evening', 'moon', 'Cuối ngày'],
-      ['settings', 'gear', 'Cài đặt'],
     ];
     $('#tabs').innerHTML = tabs.map(([id, ic, label]) =>
-      `<button type="button" data-act="tab" data-tab="${id}" class="${ui.tab === id ? 'on' : ''} ${id === 'evening' && eveningDue() ? 'dot' : ''}">${ICONS[ic]}<span>${label}</span></button>`
+      `<button type="button" data-act="tab" data-tab="${id}" class="${ui.tab === id ? 'on' : ''} ${id === 'home' && eveningDue() ? 'dot' : ''}">${ICONS[ic]}<span>${label}</span></button>`
     ).join('');
   }
   function render() {
     ui.renderedDay = today();
     view.classList.toggle('fixed', ui.tab === 'notes' || ui.tab === 'stats');
-    if (ui.tab === 'habits') renderHabits();
+    if (ui.tab === 'home') renderHome();
+    else if (ui.tab === 'habits') renderHabits();
+    else if (ui.tab === 'reading') renderReading();
+    else if (ui.tab === 'pomodoro') renderPomo();
     else if (ui.tab === 'stats') renderStats();
     else if (ui.tab === 'notes') renderNotes();
     else if (ui.tab === 'evening') renderEvening();
     else renderSettings();
+    if (!BAR_TABS.includes(ui.tab)) {
+      $('#top-actions').insertAdjacentHTML('afterbegin', `<button class="icon-btn soft" type="button" data-act="tab" data-tab="home" aria-label="Về Trang chủ">${ICONS.house}</button>`);
+    }
     renderTabs();
+  }
+
+  /* ================= Trang chủ ================= */
+  function renderHome() {
+    const t = today();
+    const hs = data.habits;
+    const doneToday = hs.filter(h => h.log[t]).length;
+    setHeader('Trang chủ', `${weekdayLong(t)}, ${dm(t)}/${parseYmd(t).getFullYear()}`, '');
+    let html = '';
+    if (eveningDue()) html += `<button class="banner" type="button" data-act="tab" data-tab="evening">🌙 Đã ${data.settings.remindHour}:00. Ghi lại hôm nay và lên kế hoạch ngày mai</button>`;
+    const planned = data.notes.filter(n => !n.done && n.forDate && n.forDate <= t).length;
+    if (planned) html += `<button class="banner" type="button" data-act="goto-notes">📋 Có ${planned} việc đã lên kế hoạch cho hôm nay</button>`;
+    if (backupDue()) html += `<button class="banner soft" type="button" data-act="tab" data-tab="settings">💾 Đã lâu chưa sao lưu. Chạm để lưu một file dự phòng.</button>`;
+    const pages = data.reading[t];
+    const rs = readStreakAt(t);
+    const p = pomoState();
+    const openNotes = data.notes.filter(n => !n.done).length;
+    const tiles = [
+      ['habits', 'flame', 'Thói quen', hs.length ? `${doneToday}/${hs.length} xong hôm nay` : 'Chưa có thói quen'],
+      ['reading', 'book', 'Đọc sách', (pages !== undefined ? `${pages} trang hôm nay` : 'Chưa nhập hôm nay') + (rs ? ` · 🔥 ${rs}` : '')],
+      ['pomodoro', 'timer', 'Pomodoro', p.running ? `Đang chạy · ${fmtTime(pomoRemaining())}` : `${data.pomodoro[t] || 0} phiên hôm nay`],
+      ['notes', 'grid', 'Ghi chép', `${openNotes} mục chưa xong`],
+      ['stats', 'chart', 'Thống kê', 'Bảng ngày × thói quen'],
+      ['evening', 'moon', 'Cuối ngày', data.evening[t] ? 'Đã xong hôm nay' : eveningDue() ? 'Đến giờ rồi' : `Nhắc lúc ${data.settings.remindHour}:00`],
+      ['settings', 'gear', 'Cài đặt', 'Sao lưu, lời nhắc, cập nhật'],
+    ];
+    html += `<div class="tiles">${tiles.map(([id, ic, name, sub]) =>
+      `<button type="button" class="tile t-${id}" data-act="tab" data-tab="${id}">${ICONS[ic]}<b>${name}</b><span>${esc(sub)}</span></button>`).join('')}</div>`;
+    view.innerHTML = html;
+  }
+
+  /* ================= Đọc sách ================= */
+  const readOk = d => (data.reading[d] || 0) >= READ_GOAL;
+  function readStart() { const k = Object.keys(data.reading).sort()[0]; const t = today(); return k && k < t ? k : t; }
+  // Chuỗi ngày đạt liên tiếp tính tới ngày `end` (hôm nay chưa đạt thì chuỗi vẫn giữ, tính tới hôm qua)
+  function readStreakAt(end) {
+    let d = end === today() && !readOk(end) ? addDays(end, -1) : end;
+    let n = 0;
+    while (readOk(d)) { n++; d = addDays(d, -1); }
+    return n;
+  }
+  function readLongestUpTo(end) {
+    const days = Object.keys(data.reading).filter(k => k <= end && readOk(k)).sort();
+    let best = 0, run = 0, prev = null;
+    for (const d of days) { run = prev && diffDays(prev, d) === 1 ? run + 1 : 1; if (run > best) best = run; prev = d; }
+    return best;
+  }
+  function readMonthStats(y, m, t) {
+    const first = ymd(new Date(y, m, 1)), last = ymd(new Date(y, m + 1, 0));
+    const from = first > readStart() ? first : readStart();
+    let to = last < t ? last : t;
+    if (to === t && data.reading[t] === undefined) to = addDays(t, -1); // hôm nay chưa nhập thì chưa tính
+    let ok = 0, total = 0, pages = 0;
+    for (let d = from; d <= to; d = addDays(d, 1)) { total++; if (readOk(d)) ok++; }
+    for (const k in data.reading) if (k >= first && k <= last) pages += data.reading[k];
+    const end = last < t ? last : t;
+    return { ok, total, pages, streak: readStreakAt(end), longest: readLongestUpTo(end), current: end === t };
+  }
+  function renderReading() {
+    const t = today();
+    setHeader('Đọc sách', `Mục tiêu ${READ_GOAL} trang mỗi ngày · sửa được ${EDIT_DAYS} ngày gần nhất`, '');
+    const f = parseYmd(readStart()), end = parseYmd(t);
+    let y = f.getFullYear(), m = f.getMonth(), html = '';
+    while (y < end.getFullYear() || (y === end.getFullYear() && m <= end.getMonth())) {
+      html += readMonth(y, m, t);
+      if (++m > 11) { m = 0; y++; }
+    }
+    const v = data.reading[t];
+    html += `<div class="card rtoday"><b>Hôm nay ${weekdayLong(t)}, ${dm(t)} đọc được bao nhiêu trang?</b>
+      <div class="addrow"><input id="rd-today" type="number" inputmode="numeric" min="0" max="5000" placeholder="Số trang" value="${v === undefined ? '' : v}">
+      <button type="button" class="btn primary" data-act="read-save" data-date="${t}" data-input="rd-today">Lưu</button></div>
+      <div class="catpick">${[0, 10, 15, 20, 25, 30, 50].map(n => `<button type="button" data-act="read-chip" data-input="rd-today" data-v="${n}">${n}</button>`).join('')}</div></div>`;
+    view.innerHTML = html;
+    view.scrollTop = view.scrollHeight;
+  }
+  function readMonth(y, m, t) {
+    const days = new Date(y, m + 1, 0).getDate();
+    const lead = (new Date(y, m, 1).getDay() + 6) % 7;
+    let cells = WD_SHORT.map(w => `<i class="wd">${w}</i>`).join('');
+    for (let i = 0; i < lead; i++) cells += '<i class="blank"></i>';
+    for (let day = 1; day <= days; day++) {
+      const d = ymd(new Date(y, m, day));
+      const v = data.reading[d];
+      const cls = `rcell ${v !== undefined && v >= READ_GOAL ? 'ok' : ''} ${d > t ? 'off' : ''} ${d === t ? 'today' : ''}`;
+      const inner = `<small>${day}</small><b>${v === undefined ? '' : v}</b>`;
+      cells += d <= t && d >= editFrom(t)
+        ? `<button type="button" class="${cls} edit" data-act="read-open" data-date="${d}" aria-label="${dm(d)}: ${v === undefined ? 'chưa nhập' : v + ' trang'}">${inner}</button>`
+        : `<span class="${cls}">${inner}</span>`;
+    }
+    const s = readMonthStats(y, m, t);
+    return `<section class="rmonth"><div class="mhead"><b>Tháng ${m + 1}/${y}</b></div><div class="rgrid">${cells}</div></section>
+      <div class="rsum">
+        <div><b>${s.ok}/${s.total}</b><span>ngày đạt</span></div>
+        <div><b>${s.streak}</b><span>${s.current ? 'chuỗi hiện tại' : 'chuỗi cuối tháng'}</span></div>
+        <div><b>${s.longest}</b><span>dài nhất từng đạt</span></div>
+        <div><b>${s.pages}</b><span>trang trong tháng</span></div>
+      </div>`;
+  }
+  function saveReading(d, raw) {
+    const t = today();
+    if (!isYmd(d) || d > t || d < editFrom(t)) { toast(`Chỉ nhập được trong ${EDIT_DAYS} ngày gần nhất`); return false; }
+    const str = String(raw).trim();
+    if (str === '') { delete data.reading[d]; save(); render(); return true; }
+    const v = Math.round(Number(str));
+    if (!Number.isFinite(v) || v < 0 || v > 5000) { toast('Hãy nhập số trang từ 0 đến 5000'); return false; }
+    data.reading[d] = v;
+    save();
+    if (v >= READ_GOAL && d === t) { const sk = readStreakAt(t); toast(sk > 1 ? `📗 Đạt! ${sk} ngày liên tiếp` : '📗 Đạt mục tiêu hôm nay'); }
+    else toast('Đã lưu');
+    render();
+    return true;
+  }
+  function openReadSheet(d) {
+    const v = data.reading[d];
+    sheetCtx = { kind: 'read', date: d };
+    openSheet(`<h2>Đọc sách ${weekdayLong(d)}, ${dm(d)}</h2>
+      <label class="lbl" for="rd-sheet">Số trang đã đọc</label>
+      <input class="field" id="rd-sheet" type="number" inputmode="numeric" min="0" max="5000" value="${v === undefined ? '' : v}" placeholder="VD: 20">
+      <div class="catpick">${[0, 10, 15, 20, 25, 30, 50].map(n => `<button type="button" data-act="read-chip" data-input="rd-sheet" data-v="${n}">${n}</button>`).join('')}</div>
+      <p class="hint">Từ ${READ_GOAL} trang trở lên thì ngày này lên màu xanh.</p>
+      <div class="sheet-actions">${v !== undefined ? '<button class="btn danger" type="button" data-act="read-clear">Xóa</button>' : ''}<span class="sp"></span>
+        <button class="btn" type="button" data-act="close-sheet">Hủy</button>
+        <button class="btn primary" type="button" data-act="read-save" data-date="${d}" data-input="rd-sheet">Lưu</button></div>`);
+    $('#rd-sheet').focus();
+  }
+
+  /* ================= Pomodoro ================= */
+  const POMO_KEY = 'thoiquen.pomo';
+  let pomo = (() => {
+    try { const p = JSON.parse(localStorage.getItem(POMO_KEY)); if (p && (p.phase === 'work' || p.phase === 'break')) return p; } catch (e) { /* bỏ qua */ }
+    return { phase: 'work', running: false, endAt: null, remaining: POMO_WORK };
+  })();
+  const pomoState = () => pomo;
+  const phaseLen = ph => (ph === 'work' ? POMO_WORK : POMO_BREAK);
+  function savePomo() { try { localStorage.setItem(POMO_KEY, JSON.stringify(pomo)); } catch (e) { /* bỏ qua */ } }
+  function pomoRemaining() { return pomo.running ? Math.max(0, (pomo.endAt - Date.now()) / 1000) : pomo.remaining; }
+  function fmtTime(sec) { sec = Math.ceil(sec); return pad(Math.floor(sec / 60)) + ':' + pad(sec % 60); }
+  let actx = null, wakeLock = null;
+  function audio() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!actx) actx = new AC();
+    if (actx.state === 'suspended') actx.resume().catch(() => {});
+    return actx;
+  }
+  function beep() { // "tít tít" nhẹ
+    const a = audio();
+    if (!a) return;
+    const t0 = a.currentTime + 0.02;
+    for (const off of [0, 0.32, 1.1, 1.42]) {
+      const o = a.createOscillator(), g = a.createGain();
+      o.type = 'sine'; o.frequency.value = 880;
+      g.gain.setValueAtTime(0.0001, t0 + off);
+      g.gain.exponentialRampToValueAtTime(0.22, t0 + off + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + off + 0.2);
+      o.connect(g); g.connect(a.destination);
+      o.start(t0 + off); o.stop(t0 + off + 0.22);
+    }
+  }
+  function keepAwake(on) {
+    if (on && 'wakeLock' in navigator && !wakeLock) navigator.wakeLock.request('screen').then(l => { wakeLock = l; l.addEventListener('release', () => { wakeLock = null; }); }).catch(() => {});
+    if (!on && wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  }
+  function pomoToggle() {
+    audio(); // mở khóa âm thanh trên iPhone (cần một lần chạm)
+    if (pomo.running) { pomo.remaining = pomoRemaining(); pomo.running = false; pomo.endAt = null; keepAwake(false); }
+    else { pomo.running = true; pomo.endAt = Date.now() + pomo.remaining * 1000; keepAwake(true); }
+    savePomo(); updatePomo();
+  }
+  function pomoReset() { pomo = { phase: 'work', running: false, endAt: null, remaining: POMO_WORK }; keepAwake(false); savePomo(); updatePomo(); }
+  function pomoNext(running, startAt) {
+    if (pomo.phase === 'work') { const d = today(); data.pomodoro[d] = (data.pomodoro[d] || 0) + 1; save(); }
+    pomo.phase = pomo.phase === 'work' ? 'break' : 'work';
+    pomo.running = running;
+    pomo.remaining = phaseLen(pomo.phase);
+    pomo.endAt = running ? startAt + pomo.remaining * 1000 : null;
+    savePomo();
+  }
+  function pomoTick() {
+    if (pomo.running && Date.now() >= pomo.endAt) {
+      const late = Date.now() - pomo.endAt;
+      const wasWork = pomo.phase === 'work';
+      if (late < 60000) { // đang mở app: kêu và chuyển ngay sang chặng tiếp theo
+        pomoNext(true, pomo.endAt);
+        beep();
+        toast(wasWork ? '☕ Hết 25 phút. Nghỉ 5 phút nhé.' : '🍅 Hết giờ nghỉ. Vào phiên tập trung mới.');
+      } else { // app bị đóng lúc hết giờ: dừng lại chờ bạn bấm tiếp
+        pomoNext(false);
+        keepAwake(false);
+        toast(wasWork ? 'Phiên 25 phút đã xong khi app đóng. Bấm ▶ để nghỉ 5 phút.' : 'Giờ nghỉ đã hết khi app đóng. Bấm ▶ để bắt đầu phiên mới.', null, null, 5000);
+      }
+      if (ui.tab === 'pomodoro') renderPomo(); else if (ui.tab === 'home') render();
+    }
+    if (ui.tab === 'pomodoro') updatePomo();
+  }
+  const RING_C = 2 * Math.PI * 90;
+  function renderPomo() {
+    setHeader('Pomodoro', '25 phút tập trung · 5 phút nghỉ', '');
+    view.innerHTML = `<div class="pomo">
+      <div class="pphase" id="p-phase"></div>
+      <div class="pring">
+        <svg viewBox="0 0 200 200" aria-hidden="true"><circle class="ptrack" cx="100" cy="100" r="90"/><circle class="pbar" id="p-bar" cx="100" cy="100" r="90" stroke-dasharray="${RING_C.toFixed(2)}"/></svg>
+        <div class="pcenter"><div class="ptime" id="p-time"></div>
+          <button type="button" class="pplay" id="p-play" data-act="pomo-toggle"></button></div>
+      </div>
+      <div class="rowbtns pctrl"><button type="button" class="btn small" data-act="pomo-reset">↺ Làm lại</button>
+        <button type="button" class="btn small" data-act="pomo-skip">Chuyển chặng ⏭</button></div>
+      <div class="pcount" id="p-count"></div>
+      <p class="hint" style="text-align:center">Tiếng báo chỉ kêu khi app đang mở trên màn hình. Nếu iPhone đang gạt chế độ im lặng thì có thể không nghe thấy.</p>
+    </div>`;
+    updatePomo();
+  }
+  function updatePomo() {
+    const bar = $('#p-bar');
+    if (!bar) return;
+    const rem = pomoRemaining(), len = phaseLen(pomo.phase);
+    bar.style.strokeDashoffset = (RING_C * (1 - rem / len)).toFixed(2);
+    bar.classList.toggle('brk', pomo.phase === 'break');
+    $('#p-time').textContent = fmtTime(rem);
+    $('#p-phase').textContent = pomo.phase === 'work' ? '🍅 Tập trung' : '☕ Nghỉ ngơi';
+    $('#p-phase').className = 'pphase ' + (pomo.phase === 'work' ? 'work' : 'brk');
+    const play = $('#p-play');
+    const want = pomo.running ? 'pause' : 'play';
+    if (play.dataset.icon !== want) { play.innerHTML = ICONS[want]; play.dataset.icon = want; play.setAttribute('aria-label', pomo.running ? 'Tạm dừng' : 'Bắt đầu'); }
+    const n = data.pomodoro[today()] || 0;
+    $('#p-count').textContent = `Hôm nay: ${n} phiên tập trung` + (n ? ' ' + '🍅'.repeat(Math.min(n, 12)) : '');
+  }
+
+  /* ================= Tự cập nhật bản mới ================= */
+  let swReg = null, checkingUpdate = false;
+  async function checkUpdate(manual) {
+    if (checkingUpdate || location.protocol === 'file:') return;
+    if (!manual && (sheetOpen() || D.s || (document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName)))) return;
+    checkingUpdate = true;
+    try {
+      if (swReg) swReg.update().catch(() => {});
+      const r = await fetch('app.js?v=' + Date.now(), { cache: 'no-store' });
+      const m = (await r.text()).match(/APP_VERSION = '([^']+)'/);
+      if (m && m[1] !== APP_VERSION) {
+        const key = 'thoiquen.reloadFor';
+        if (!manual && sessionStorage.getItem(key) === m[1]) return; // tránh tải lại liên tục
+        sessionStorage.setItem(key, m[1]);
+        toast(`Đang cập nhật lên bản ${m[1]}…`);
+        setTimeout(() => location.reload(), 700);
+      } else if (manual) toast(`Đang dùng bản mới nhất (${APP_VERSION})`);
+    } catch (e) {
+      if (manual) toast('Chưa kiểm tra được, hãy thử lại khi có mạng');
+    } finally { checkingUpdate = false; }
   }
 
   /* ================= Màn hình Thói quen ================= */
@@ -876,6 +1144,10 @@
 
     const pending = data.notes.filter(n => !n.done && n.forDate && n.forDate <= t)
       .sort((a, b) => (a.forDate < b.forDate ? -1 : 1));
+    const rv = data.reading[t];
+    html += `<div class="section-title">📖 Đọc sách hôm nay (mục tiêu ${READ_GOAL} trang)</div>
+      <div class="addrow" style="margin-top:0"><input id="ev-pages" type="number" inputmode="numeric" min="0" max="5000" placeholder="Số trang" value="${rv === undefined ? '' : rv}">
+      <button type="button" class="btn primary" data-act="read-save" data-date="${t}" data-input="ev-pages">Lưu</button></div>`;
     html += `<div class="section-title">2 · Việc đã hẹn cho hôm nay</div>`;
     if (pending.length) {
       html += '<div class="list">' + pending.map(n => `<div class="li">
@@ -966,7 +1238,7 @@
       <div class="card" style="font-size:14px">${data.habits.length} thói quen · ${data.notes.length} ghi chép · ${Object.keys(data.journal).length} ngày nhật ký</div>`;
     html += `<div class="section-title">Khác</div>
       <div class="card"><button type="button" class="btn danger block" data-act="clear-all">Xóa toàn bộ dữ liệu</button></div>
-      <p class="hint" style="text-align:center">Phiên bản ${APP_VERSION}</p>`;
+      <div class="card set-row"><span>Phiên bản ${APP_VERSION}</span><button type="button" class="btn small" data-act="check-update">Kiểm tra cập nhật</button></div>`;
     view.innerHTML = html;
   }
 
@@ -1027,7 +1299,7 @@
     if (!el) return;
     const act = el.dataset.act, id = el.dataset.id;
     switch (act) {
-      case 'tab': ui.tab = el.dataset.tab; closeSheet(); render(); view.scrollTop = 0; break;
+      case 'tab': ui.tab = el.dataset.tab; closeSheet(); view.scrollTop = 0; render(); break;
       case 'goto-notes': ui.tab = 'notes'; render(); break;
       case 'add-habit': openHabitSheet(null); break;
       case 'suggest': openHabitSheet(null, SUGGEST[Number(el.dataset.i)]); break;
@@ -1084,6 +1356,18 @@
         break;
       // trong bảng trượt
       case 'close-sheet': closeSheet(); break;
+      case 'read-open': openReadSheet(el.dataset.date); break;
+      case 'read-chip': { const i = $('#' + el.dataset.input); if (i) i.value = el.dataset.v; break; }
+      case 'read-save': {
+        const i = $('#' + el.dataset.input);
+        if (i && saveReading(el.dataset.date, i.value) && el.dataset.input === 'rd-sheet') closeSheet();
+        break;
+      }
+      case 'read-clear': { const dd = sheetCtx && sheetCtx.date; closeSheet(); if (dd) saveReading(dd, ''); break; }
+      case 'pomo-toggle': pomoToggle(); break;
+      case 'pomo-reset': pomoReset(); break;
+      case 'pomo-skip': { audio(); const run = pomo.running; pomoNext(run, Date.now()); if (run) keepAwake(true); updatePomo(); break; }
+      case 'check-update': checkUpdate(true); break;
       case 'quote-close': closeQuote(); break;
       case 'seg': setSeg(el); break;
       case 'emoji':
@@ -1117,6 +1401,11 @@
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Enter' && e.target.id === 'tm-input' && !e.isComposing) { e.preventDefault(); addTomorrow(); }
+    if (e.key === 'Enter' && ['rd-today', 'rd-sheet', 'ev-pages'].includes(e.target.id)) {
+      e.preventDefault();
+      const btn = document.querySelector(`[data-act=read-save][data-input="${e.target.id}"]`);
+      if (btn) btn.click();
+    }
     if (e.key === 'Escape') { if ($('#quote-root').classList.contains('show')) closeQuote(); else if (sheetOpen()) closeSheet(); }
   });
   $('#import-file').addEventListener('change', e => {
@@ -1139,6 +1428,9 @@
       if (hiddenAt !== null && performance.now() - hiddenAt >= QUOTE_GAP_MS && !sheetOpen()) showQuote();
       hiddenAt = null;
       maybeEvening();
+      pomoTick();
+      if (pomo.running) keepAwake(true);
+      checkUpdate();
     }
   });
 
@@ -1213,13 +1505,18 @@
   maybeEvening();
   showQuote();
   setInterval(maybeEvening, 30000);
+  setInterval(pomoTick, 500);
+  setInterval(() => checkUpdate(), 15 * 60 * 1000);
+  pomoTick();
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => { swReg = r; }).catch(() => {});
   }
+  checkUpdate();
 
   // Dùng cho kiểm thử tự động
   window.__app = {
     get data() { return data; }, ui, currentStreak, longestStreak, challengeInfo, allTimeStats, moveNote, notesIn,
+    saveReading, readMonthStats, readStreakAt, readLongestUpTo, READ_GOAL, get pomo() { return pomo; }, pomoTick, pomoToggle, fmtTime, checkUpdate, APP_VERSION,
     toggleHabit, moveHabit, canEdit, sortedHabits, EDIT_DAYS, STATS_FROM, importText, QUOTES, BACKFILL_FROM, minStart, backupJson, normalize, today, addDays, render,
   };
 })();

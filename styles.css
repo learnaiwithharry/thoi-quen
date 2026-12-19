@@ -411,6 +411,63 @@ textarea.field { min-height: 110px; resize: vertical; }
 .stbl tr.mrow th { white-space: normal; }
 .stbl tr.today > * { background: var(--build-soft); }
 
+
+/* ---------- Trang chủ ---------- */
+.icon-btn.soft { background: var(--card); color: var(--ink); box-shadow: var(--shadow); }
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 4px; }
+.tile {
+  background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 12px; min-height: 104px;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left;
+}
+.tile svg { width: 28px; height: 28px; color: var(--accent); margin-bottom: 4px; }
+.tile b { font-size: 16px; }
+.tile span { font-size: 13px; color: var(--muted); line-height: 1.3; }
+.tile.t-settings { grid-column: 1 / -1; min-height: 0; flex-direction: row; align-items: center; gap: 10px; }
+.tile.t-settings svg { margin: 0; }
+
+/* ---------- Đọc sách ---------- */
+.rmonth { border: 1px solid var(--line-strong); border-radius: 14px; padding: 8px 8px 10px; background: var(--card); margin-top: 12px; }
+.rgrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.rgrid i { font-style: normal; display: block; }
+.rgrid .wd { font-size: 11px; text-align: center; color: var(--muted); font-weight: 600; }
+.rcell {
+  height: 48px; border-radius: 10px; background: var(--card-2); border: 1.5px solid transparent; position: relative;
+  display: grid; place-items: center; color: var(--ink);
+}
+.rcell small { position: absolute; top: 3px; left: 5px; font-size: 10px; color: var(--muted); font-weight: 600; }
+.rcell b { font-size: 16px; font-weight: 750; margin-top: 8px; }
+.rcell.ok { background: var(--build); }
+.rcell.ok b, .rcell.ok small { color: #fff; }
+.rcell.off { background: none; opacity: .45; }
+.rcell.edit { border: 1.5px dashed var(--muted); }
+.rcell.edit.ok { border-style: solid; border-color: var(--build); }
+.rcell.today { border: 2px solid var(--ink); }
+.rsum { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 8px 0 6px; }
+.rsum div { background: var(--card-2); border: 1px solid var(--line); border-radius: 12px; padding: 7px 3px; text-align: center; }
+.rsum b { display: block; font-size: 17px; font-weight: 750; }
+.rsum span { display: block; font-size: 10.5px; color: var(--muted); line-height: 1.2; }
+.rtoday { margin-top: 16px; }
+.rtoday .addrow input, #ev-pages { font-size: 18px; }
+
+/* ---------- Pomodoro ---------- */
+.pomo { display: flex; flex-direction: column; align-items: center; padding-top: 8px; }
+.pphase { font-size: 18px; font-weight: 700; margin-bottom: 10px; }
+.pphase.work { color: var(--build); }
+.pphase.brk { color: #C99A06; }
+.pring { position: relative; width: min(78vw, 300px); aspect-ratio: 1 / 1; }
+.pring svg { width: 100%; height: 100%; transform: rotate(-90deg); stroke-width: 12; }
+.pring .ptrack { stroke: var(--line); }
+.pring .pbar { stroke: var(--build); transition: stroke-dashoffset .5s linear, stroke .3s; }
+.pring .pbar.brk { stroke: #E8B730; }
+.pcenter { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+.ptime { font-size: 46px; font-weight: 750; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.pplay { width: 84px; height: 84px; border-radius: 42px; background: var(--ink); color: var(--bg); display: grid; place-items: center; box-shadow: var(--shadow); }
+.pplay:active { transform: scale(.94); }
+svg.solid { fill: currentColor; stroke: none; }
+.pplay svg { width: 40px; height: 40px; }
+.pctrl { justify-content: center; margin-top: 18px; }
+.pcount { margin-top: 14px; font-size: 14px; color: var(--muted); text-align: center; }
+
 /* ---------- Câu truyền động lực ---------- */
 #quote-root { display: none; }
 #quote-root.show { display: flex; position: fixed; inset: 0; z-index: 950; align-items: center; justify-content: center; padding: 24px; }
