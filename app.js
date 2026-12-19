@@ -2,7 +2,7 @@
 'use strict';
 (function () {
   const KEY = 'thoiquen.v1';
-  const APP_VERSION = '1.2.0';
+  const APP_VERSION = '1.3.0';
   // NHẬP LẠI DỮ LIỆU CŨ: cho chọn ngày bắt đầu thói quen và đánh dấu bù từ ngày này đến hôm nay.
   // Khi nhập xong, đổi thành null để khóa: thói quen mới chỉ bắt đầu từ hôm nay.
   const BACKFILL_FROM = null; // đã khóa ngày 18/12/2026 sau khi nhập xong dữ liệu cũ
@@ -421,25 +421,26 @@
     const hs = sortedHabits();
     setHeader('Thống kê', `Từ ${dm(STATS_FROM)}/${parseYmd(STATS_FROM).getFullYear()} · chỉ xem, tự cập nhật`, '');
     if (!hs.length) { view.innerHTML = '<p class="hint" style="text-align:center;margin-top:30px">Chưa có thói quen nào.</p>'; return; }
-    const head = `<tr><th class="corner">Ngày</th>${hs.map(h => `<th class="${h.type}"><span class="te">${esc(h.emoji)}</span><span class="tn">${esc(h.name)}</span></th>`).join('')}</tr>`;
-    let rows = '';
+    const head = `<tr><th class="corner">Ngày</th>${hs.map(h => `<th class="${h.type}"><span class="tn">${esc(h.name)}</span></th>`).join('')}</tr>`;
+    // Dòng tổng của một tháng, đặt ngay dưới ngày cuối của tháng đó (tháng hiện tại: dưới hôm nay)
+    const monthRow = (first, last) => {
+      const m = parseYmd(first).getMonth() + 1;
+      return `<tr class="mrow"><th>Tháng<br>${m}</th>${hs.map(h => {
+        const from = first > h.createdAt ? first : h.createdAt;
+        const total = from <= last ? diffDays(from, last) + 1 : 0;
+        return `<td>${total ? countIn(h.log, from, last) + '/' + total : '–'}</td>`;
+      }).join('')}</tr>`;
+    };
+    let rows = '', mFirst = STATS_FROM;
     for (let d = STATS_FROM; d <= t; d = addDays(d, 1)) {
       const dt = parseYmd(d);
-      if (d === STATS_FROM || dt.getDate() === 1) {
-        const y = dt.getFullYear(), m = dt.getMonth();
-        const mEnd = ymd(new Date(y, m + 1, 0));
-        const last = mEnd < t ? mEnd : t;
-        rows += `<tr class="mrow"><th>Tháng ${m + 1}/${y}</th>${hs.map(h => {
-          const from = d > h.createdAt ? d : h.createdAt;
-          const total = from <= last ? diffDays(from, last) + 1 : 0;
-          return `<td>${total ? countIn(h.log, from, last) + '/' + total : '–'}</td>`;
-        }).join('')}</tr>`;
-      }
       const wd = (dt.getDay() + 6) % 7;
-      rows += `<tr class="${wd === 0 ? 'wk' : ''} ${d === t ? 'today' : ''}"><th>${WD_SHORT[wd]} ${dm(d)}</th>${hs.map(h => {
+      rows += `<tr class="${wd === 0 ? 'wk' : ''} ${d === t ? 'today' : ''}"><th>${dm(d)}</th>${hs.map(h => {
         if (d < h.createdAt) return '<td class="na">–</td>';
         return h.log[d] ? `<td class="on ${h.type}"><i>✓</i></td>` : '<td class="no"><i></i></td>';
       }).join('')}</tr>`;
+      const next = addDays(d, 1);
+      if (d === t || parseYmd(next).getDate() === 1) { rows += monthRow(mFirst, d); mFirst = next; }
     }
     view.innerHTML = `<div class="tblwrap" id="tblwrap"><table class="stbl"><thead>${head}</thead><tbody>${rows}</tbody></table></div>`;
     const w = $('#tblwrap');
@@ -1084,7 +1085,6 @@
       // trong bảng trượt
       case 'close-sheet': closeSheet(); break;
       case 'quote-close': closeQuote(); break;
-      case 'quote-next': $('#quote-root .qcard').outerHTML = quoteHtml(pickQuote()); break;
       case 'seg': setSeg(el); break;
       case 'emoji':
         el.parentNode.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === el));
@@ -1173,6 +1173,10 @@
     { vi: 'Có công mài sắt, có ngày nên kim.', src: 'Tục ngữ Việt Nam' },
     { vi: 'Nước chảy đá mòn.', src: 'Tục ngữ Việt Nam' },
     { vi: 'Kiến tha lâu cũng đầy tổ.', src: 'Tục ngữ Việt Nam' },
+    // Câu Harry gửi (chép đúng chữ trong ảnh; phần tiếng Việt của câu tiếng Anh là bản dịch)
+    { vi: 'Mặt trời không bận tâm cỏ có trân trọng những tia nắng của nó hay không. Nó cứ thế tiếp tục chiếu sáng.', en: 'The sun doesn’t care if the grass appreciates its rays. It just keeps on shining.', src: 'Ethan Hawke' },
+    { vi: 'Con chim phải tự phá vỡ vỏ trứng để chào đời. Bởi quả trứng chính là cả thế giới của nó. Và muốn được tái sinh, ta phải dám phá vỡ thế giới mà mình từng thuộc về.', src: 'Hermann Hesse (1877 - 1962), Giải Nobel văn chương năm 1946' },
+    { vi: 'Mọi khuôn mẫu trong cuộc đời bạn sẽ lặp lại cho đến khi bạn học được bài học. Khoảnh khắc bạn chọn khác đi, vòng lặp kết thúc và sự trưởng thành bắt đầu.', en: 'Every pattern in your life repeats until you learn the lesson. The moment you choose differently, the loop ends and growth begins.', src: 'xo Mel' },
   ];
   const QUOTE_GAP_MS = 10 * 60 * 1000; // quay lại app sau ít nhất 10 phút thì hiện câu mới
   let hiddenAt = null, quoteIdx = -1;
@@ -1192,7 +1196,7 @@
       <p class="qvi">${esc(q.vi)}</p>
       ${q.en ? `<p class="qen">“${esc(q.en)}”</p>` : ''}
       <div class="qsrc">— ${esc(q.src)}</div>
-      <div class="qbtns"><button type="button" class="btn" data-act="quote-next">Câu khác</button>
+      <div class="qbtns">
       <button type="button" class="btn primary" data-act="quote-close">Bắt đầu thôi</button></div>
     </div>`;
   }

@@ -386,28 +386,29 @@ textarea.field { min-height: 110px; resize: vertical; }
   flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
   border: 1.5px solid var(--line-strong); border-radius: 14px; background: var(--card);
 }
-.stbl { border-collapse: separate; border-spacing: 0; font-size: 13px; min-width: 100%; }
-.stbl th, .stbl td { border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); padding: 0 4px; text-align: center; height: 34px; background: var(--card); }
+.stbl { border-collapse: separate; border-spacing: 0; font-size: 12px; }
+.stbl th, .stbl td { border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); padding: 0 2px; text-align: center; height: 32px; background: var(--card); }
+.stbl td { width: 44px; min-width: 44px; max-width: 44px; }
 .stbl thead th {
-  position: sticky; top: 0; z-index: 2; background: var(--card-2); height: auto; padding: 6px 4px;
-  min-width: 62px; max-width: 84px; vertical-align: bottom; font-weight: 650; font-size: 11px; line-height: 1.2;
+  position: sticky; top: 0; z-index: 2; background: var(--card-2); height: auto; padding: 6px 3px;
+  width: 44px; min-width: 44px; max-width: 44px; vertical-align: bottom; font-weight: 650; font-size: 11px; line-height: 1.2;
   border-bottom: 1.5px solid var(--line-strong);
 }
-.stbl thead th .te { display: block; font-size: 20px; margin-bottom: 2px; }
-.stbl thead th .tn { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+.stbl thead th .tn { display: block; white-space: normal; overflow-wrap: anywhere; hyphens: auto; }
 .stbl thead th.quit .tn { color: var(--quit); }
 .stbl tbody th {
-  position: sticky; left: 0; z-index: 1; text-align: left; padding: 0 8px; white-space: nowrap;
-  font-weight: 600; font-size: 12px; min-width: 76px; border-right: 1.5px solid var(--line-strong);
+  position: sticky; left: 0; z-index: 1; text-align: center; padding: 0 5px; white-space: nowrap;
+  font-weight: 600; font-size: 12px; border-right: 1.5px solid var(--line-strong); font-variant-numeric: tabular-nums;
 }
-.stbl thead th.corner { left: 0; z-index: 3; text-align: left; padding-left: 8px; vertical-align: bottom; border-right: 1.5px solid var(--line-strong); }
-.stbl td i { font-style: normal; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; vertical-align: middle; }
-.stbl td.on i { background: var(--build); color: #fff; font-weight: 800; font-size: 13px; }
+.stbl thead th.corner { left: 0; z-index: 3; width: auto; min-width: 0; max-width: none; padding: 6px 5px; border-right: 1.5px solid var(--line-strong); }
+.stbl td i { font-style: normal; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; vertical-align: middle; }
+.stbl td.on i { background: var(--build); color: #fff; font-weight: 800; font-size: 12px; }
 .stbl td.on.quit i { background: var(--quit); }
 .stbl td.no i { border: 1.5px solid var(--line); }
 .stbl td.na { color: var(--line-strong); opacity: .5; }
 .stbl tr.wk > * { border-top: 1.5px solid var(--line-strong); }
-.stbl tr.mrow > * { background: var(--accent-soft); font-weight: 700; font-size: 12px; height: 30px; }
+.stbl tr.mrow > * { background: var(--accent-soft); font-weight: 700; font-size: 11px; height: 34px; border-bottom: 1.5px solid var(--line-strong); line-height: 1.15; }
+.stbl tr.mrow th { white-space: normal; }
 .stbl tr.today > * { background: var(--build-soft); }
 
 /* ---------- Câu truyền động lực ---------- */
