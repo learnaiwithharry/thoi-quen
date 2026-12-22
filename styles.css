@@ -1,18 +1,18 @@
 /* Thói quen & Ghi chép — giao diện */
 :root {
-  --bg: #F6EEDF;
-  --card: #FFFCF6;
-  --card-2: #FBF4E8;
-  --ink: #1E1C19;
-  --muted: #73695D;
-  --line: #E4D9C6;
-  --line-strong: #2A2622;
-  --accent: #D8432F;
-  --accent-soft: #F8DCD5;
+  --bg: #FFF4E2;
+  --card: #FFFBF4;
+  --card-2: #FDEFD8;
+  --ink: #22162A;
+  --muted: #7A6878;
+  --line: #F0DEC2;
+  --line-strong: #3A2444;
+  --accent: #711F8E;
+  --accent-soft: #EEDDF3;
   --build: #2F7D4F;
   --build-soft: #D7ECDF;
-  --quit: #B4541A;
-  --quit-soft: #F6E1CF;
+  --quit: #C854B7;
+  --quit-soft: #F6DDF1;
   --shadow: 0 1px 2px rgba(40, 30, 20, .06), 0 4px 14px rgba(40, 30, 20, .06);
   --radius: 16px;
   --tabh: 58px;
@@ -20,19 +20,19 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #191816;
-    --card: #24221F;
-    --card-2: #2B2825;
-    --ink: #F3EDE3;
-    --muted: #A99F92;
-    --line: #3A3631;
-    --line-strong: #6A635A;
-    --accent: #F0634E;
-    --accent-soft: #4A2620;
+    --bg: #1E1A20;
+    --card: #29232C;
+    --card-2: #312A35;
+    --ink: #FDEFDC;
+    --muted: #B5A3B5;
+    --line: #3E3443;
+    --line-strong: #76627C;
+    --accent: #C854B7;
+    --accent-soft: #43213F;
     --build: #5CC287;
     --build-soft: #1E3A29;
-    --quit: #F08A4B;
-    --quit-soft: #47301F;
+    --quit: #FFC875;
+    --quit-soft: #4A3820;
     --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 14px rgba(0, 0, 0, .25);
   }
 }
@@ -411,12 +411,12 @@ textarea.field { min-height: 110px; resize: vertical; }
 .pomo { display: flex; flex-direction: column; align-items: center; padding-top: 8px; }
 .pphase { font-size: 18px; font-weight: 700; margin-bottom: 10px; }
 .pphase.work { color: var(--build); }
-.pphase.brk { color: #C99A06; }
+.pphase.brk { color: #D08A1E; }
 .pring { position: relative; width: min(78vw, 300px); aspect-ratio: 1 / 1; }
 .pring svg { width: 100%; height: 100%; transform: rotate(-90deg); stroke-width: 22; }
 .pring .ptrack { stroke: var(--line); }
 .pring .pbar { stroke: var(--build); transition: stroke-dashoffset .5s linear, stroke .3s; }
-.pring .pbar.brk { stroke: #E8B730; }
+.pring .pbar.brk { stroke: #FFC875; }
 .pcenter { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
 .ptime { font-size: 46px; font-weight: 750; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
 .pplay { width: 84px; height: 84px; border-radius: 42px; background: var(--ink); color: var(--bg); display: grid; place-items: center; box-shadow: var(--shadow); }

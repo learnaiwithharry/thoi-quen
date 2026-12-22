@@ -3,7 +3,7 @@
 'use strict';
 (function () {
   /* ================= Cài đặt chung ================= */
-  const APP_VERSION = '1.7.0';
+  const APP_VERSION = '1.8.0';
   const KEY = 'thoiquen.v1';             // dữ liệu chính (giữ nguyên tên để dữ liệu cũ vẫn đọc được)
   const POMO_KEY = 'thoiquen.pomo';      // trạng thái đồng hồ Pomodoro
   const QUOTE_KEY = 'thoiquen.lastQuote';
@@ -1162,6 +1162,12 @@
     { vi: 'Mặt trời không bận tâm cỏ có trân trọng những tia nắng của nó hay không. Nó cứ thế tiếp tục chiếu sáng.', en: 'The sun doesn’t care if the grass appreciates its rays. It just keeps on shining.', src: 'Ethan Hawke' },
     { vi: 'Con chim phải tự phá vỡ vỏ trứng để chào đời. Bởi quả trứng chính là cả thế giới của nó. Và muốn được tái sinh, ta phải dám phá vỡ thế giới mà mình từng thuộc về.', src: 'Hermann Hesse (1877 - 1962), Giải Nobel văn chương năm 1946' },
     { vi: 'Mọi khuôn mẫu trong cuộc đời bạn sẽ lặp lại cho đến khi bạn học được bài học. Khoảnh khắc bạn chọn khác đi, vòng lặp kết thúc và sự trưởng thành bắt đầu.', en: 'Every pattern in your life repeats until you learn the lesson. The moment you choose differently, the loop ends and growth begins.', src: 'xo Mel' },
+    { vi: 'Cuộc đời bạn không tốt lên nhờ may mắn, nó tốt lên nhờ thay đổi.', en: 'Your life does not get better by chance, it gets better by change.', src: 'Jim Rohn' },
+    { vi: 'Thành công không phải để theo đuổi; nó được thu hút bởi con người mà bạn trở thành.', en: 'Success is not to be pursued; it is to be attracted by the person you become.', src: 'Jim Rohn' },
+    { vi: 'Động lực giúp bạn bắt đầu. Thói quen giúp bạn tiếp tục.', en: 'Motivation is what gets you started. Habit is what keeps you going.', src: 'Jim Rohn' },
+    { vi: 'Chúng ta thua vì chúng ta tự nhủ rằng mình đã thua.', en: 'We lost because we told ourselves we lost.', src: 'Leo Tolstoy' },
+    { vi: 'Không gì làm chậm bước tiến của bạn bằng suy nghĩ tiêu cực. Hãy giữ tinh thần tích cực, dù xung quanh đang xảy ra điều gì. Điều đó tạo nên mọi khác biệt.', en: 'Nothing will slow your progress like negative thinking. Stay positive, no matter what is happening around you. It makes all the difference.', src: 'Khuyết danh' },
+    { vi: 'Cứ tỏa sáng! Bạn không bao giờ biết ai đang cần bạn. Năng lượng tích cực có sức lan tỏa.', en: 'Shine on! You never know who needs you. Positive energy is contagious.', src: 'Kristen Butler' },
   ];
   let hiddenAt = null, quoteIdx = -1;
   function pickQuote() {
