@@ -3,12 +3,12 @@
 'use strict';
 (function () {
   /* ================= Cài đặt chung ================= */
-  const APP_VERSION = '1.8.0';
+  const APP_VERSION = '1.8.1';
   const KEY = 'thoiquen.v1';             // dữ liệu chính (giữ nguyên tên để dữ liệu cũ vẫn đọc được)
   const POMO_KEY = 'thoiquen.pomo';      // trạng thái đồng hồ Pomodoro
   const QUOTE_KEY = 'thoiquen.lastQuote';
   const STATS_FROM = '2026-11-01';       // mốc sớm nhất cho Thống kê và lưới tháng
-  const EDIT_DAYS = 3;                   // chỉ đánh dấu / sửa được hôm nay và 2 ngày trước
+  const EDIT_DAYS = 3650;                 // chỉ đánh dấu / sửa được hôm nay và 2 ngày trước
   const READ_GOAL = 20;                  // số trang mỗi ngày để tính là đạt
   const POMO_WORK = 25 * 60, POMO_BREAK = 5 * 60; // giây
   const CHALLENGE_LEN = 100;
